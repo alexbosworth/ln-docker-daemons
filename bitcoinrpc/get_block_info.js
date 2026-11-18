@@ -4,7 +4,7 @@ const {returnResult} = require('asyncjs-util');
 const rpc = require('./rpc');
 
 const cmd = 'getblock';
-const host = 'localhost';
+const host = '127.0.0.1'; // Published ports bind IPv4 loopback only
 const infoVerbosityFlag = 1;
 
 /** Get block info from Bitcoin Core daemon
@@ -21,24 +21,24 @@ const infoVerbosityFlag = 1;
     tx: [<Transaction Id Hex String>]
   }
 */
-module.exports = ({id, pass, port, user}, cbk) => {
+module.exports = (args, cbk) => {
   return new Promise((resolve, reject) => {
     return asyncAuto({
       // Check arguments
       validate: cbk => {
-        if (!id) {
+        if (!args.id) {
           return cbk([400, 'ExpectedBlockIdToGetBlockInfo']);
         }
 
-        if (!pass) {
+        if (!args.pass) {
           return cbk([400, 'ExpectedRpcPasswordToGetBlockInfo']);
         }
 
-        if (!port) {
+        if (!args.port) {
           return cbk([400, 'ExpectedRpcPortNumberToGetBlockInfo']);
         }
 
-        if (!user) {
+        if (!args.user) {
           return cbk([400, 'ExpectedRpcUsernameToGetBlockInfo']);
         }
 
@@ -47,9 +47,17 @@ module.exports = ({id, pass, port, user}, cbk) => {
 
       // Execute request
       request: ['validate', ({}, cbk) => {
-        const params = [id, infoVerbosityFlag];
+        const params = [args.id, infoVerbosityFlag];
 
-        return rpc({cmd, host, pass, params, port, user}, cbk);
+        return rpc({
+          cmd,
+          host,
+          params,
+          pass: args.pass,
+          port: args.port,
+          user: args.user,
+        },
+        cbk);
       }],
     },
     returnResult({reject, resolve, of: 'request'}, cbk));

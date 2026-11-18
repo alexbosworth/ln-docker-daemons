@@ -3,6 +3,7 @@ const {spawnBitcoindDocker} = require('./bitcoind');
 const {spawnLightningCluster} = require('./cluster');
 const {spawnLightningDocker} =  require('./lnd');
 const {spawnLndDocker} =  require('./lnd');
+const {spawnLoopServerDocker} = require('./loop');
 
 module.exports = {
   setupChannel,
@@ -10,4 +11,5 @@ module.exports = {
   spawnLightningCluster,
   spawnLightningDocker,
   spawnLndDocker,
+  spawnLoopServerDocker,
 };

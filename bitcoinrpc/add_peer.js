@@ -6,7 +6,7 @@ const rpc = require('./rpc');
 const action = 'add';
 const alreadyAdded = -23;
 const cmd = 'addnode';
-const host = 'localhost';
+const host = '127.0.0.1'; // Published ports bind IPv4 loopback only
 const isAlreadyAdded = err => isRpcError(err) && err[2].code === alreadyAdded;
 const isRpcError = err => err[1] === 'UnexpectedErrorFromRpcCommand';
 
@@ -23,24 +23,24 @@ const isRpcError = err => err[1] === 'UnexpectedErrorFromRpcCommand';
 
   @returns via cbk or Promise
 */
-module.exports = ({pass, port, socket, user}, cbk) => {
+module.exports = (args, cbk) => {
   return new Promise((resolve, reject) => {
     return asyncAuto({
       // Check arguments
       validate: cbk => {
-        if (!pass) {
+        if (!args.pass) {
           return cbk([400, 'ExpectedRpcPasswordToAddChainPeer']);
         }
 
-        if (!port) {
+        if (!args.port) {
           return cbk([400, 'ExpectedRpcPortNumberToAddChainPeer']);
         }
 
-        if (!socket) {
+        if (!args.socket) {
           return cbk([400, 'ExpectedSocketToAddChainPeer']);
         }
 
-        if (!user) {
+        if (!args.user) {
           return cbk([400, 'ExpectedRpcUsernameToAddChainPeer']);
         }
 
@@ -49,9 +49,17 @@ module.exports = ({pass, port, socket, user}, cbk) => {
 
       // Execute request
       request: ['validate', ({}, cbk) => {
-        const params = [socket, action];
+        const params = [args.socket, action];
 
-        return rpc({cmd, host, pass, params, port, user}, err => {
+        return rpc({
+          cmd,
+          host,
+          params,
+          pass: args.pass,
+          port: args.port,
+          user: args.user,
+        },
+        err => {
           // Exit early when the node was already added
           if (!!err && isAlreadyAdded(err)) {
             return cbk();

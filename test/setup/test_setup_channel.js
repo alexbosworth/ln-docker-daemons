@@ -10,7 +10,7 @@ const failure = [503, 'GenerateFailure'];
 const immediately = (fn, ms, ...args) => setImmediate(fn, ...args);
 const normal = {listed: [true], pending: [true], policies: [true]};
 const {partner} = fakeLnd;
-const requested = (requests, name) => requests.find(n => n.method === name);
+const requested = (requests, rpc) => requests.find(n => n.method === rpc);
 const socket = '172.17.0.3:9735';
 const to = {id: partner, socket};
 
@@ -44,11 +44,11 @@ const makeExpected = overrides => ({
 });
 
 // Set up a channel with a fake LND, then describe what was asked of LND
-const setup = async ({args, failures}) => {
-  const {generate, generated} = makeGenerate(failures);
+const setup = async args => {
+  const {generate, generated} = makeGenerate(args.failures);
   const {lnd, requests} = fakeLnd(normal);
 
-  const res = await method({...args, generate, lnd});
+  const res = await method({...args.args, generate, lnd});
 
   const connect = requested(requests, 'connectPeer').request;
   const open = requested(requests, 'openChannel').request;

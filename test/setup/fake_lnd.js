@@ -76,7 +76,7 @@ const sibling = {
     }]
   }
 */
-module.exports = ({listed, pending, policies}) => {
+module.exports = args => {
   const requests = [];
 
   // Record a request, returning which outcome of the method's list to give
@@ -99,7 +99,7 @@ module.exports = ({listed, pending, policies}) => {
 
       // Describe the channel, with or without the partner's policy
       getChanInfo: (request, cbk) => {
-        const isKnown = next(policies, record('getChanInfo', request));
+        const isKnown = next(args.policies, record('getChanInfo', request));
 
         if (isKnown === null) {
           return cbk(unavailable);
@@ -118,7 +118,7 @@ module.exports = ({listed, pending, policies}) => {
 
       // List the channel once it is open, next to its sibling
       listChannels: (request, cbk) => {
-        const isListed = next(listed, record('listChannels', request));
+        const isListed = next(args.listed, record('listChannels', request));
 
         if (isListed === null) {
           return cbk(unavailable);
@@ -148,7 +148,9 @@ module.exports = ({listed, pending, policies}) => {
 
       // List the channel as pending, or fail the request
       pendingChannels: (request, cbk) => {
-        const isPending = next(pending, record('pendingChannels', request));
+        const pending = record('pendingChannels', request);
+
+        const isPending = next(args.pending, pending);
 
         if (isPending === null) {
           return cbk(unavailable);

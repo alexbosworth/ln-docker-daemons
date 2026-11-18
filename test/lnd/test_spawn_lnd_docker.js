@@ -11,6 +11,7 @@ const lndDaemon = require('./../docker/lnd_daemon');
 const method = require('./../../lnd/spawn_lnd_docker');
 const {nodeKey} = require('./fake_lnd_server');
 
+const binding = port => [{HostIp: '127.0.0.1', HostPort: port}];
 const {firstPickedPort} = fakeDocker;
 const given = [...Array(24)].map((_, i) => `given${i}`);
 const isChainArg = arg => arg.startsWith('--bitcoind.');
@@ -41,7 +42,7 @@ delete process.env.DOCKER_LND_VERSION;
 
 // What LND started with a new seed and ports Docker picks looks like
 const makeExpected = overrides => ({
-  bindings: {'10009/tcp': [{HostPort: ''}], '9911/tcp': [{HostPort: ''}]},
+  bindings: {'10009/tcp': binding(''), '9911/tcp': binding('')},
   calls: ['genSeed', 'initWallet', 'getInfo'],
   chain: polling,
   host: '172.17.0.2',
@@ -55,18 +56,18 @@ const makeExpected = overrides => ({
 });
 
 // Spawn LND, describe what was started, then stop it
-const spawn = async ({args, context, fake, started, version}) => {
+const spawn = async args => {
   // Pick the LND version through the environment, as a user would
-  if (!!version) {
-    process.env.DOCKER_LND_VERSION = version;
+  if (!!args.version) {
+    process.env.DOCKER_LND_VERSION = args.version;
 
-    context.after(() => delete process.env.DOCKER_LND_VERSION);
+    args.context.after(() => delete process.env.DOCKER_LND_VERSION);
   }
 
-  const res = await method(args);
+  const res = await method(args.args);
 
-  const [{Cmd, HostConfig, Image}] = fake.containers;
-  const [node] = started;
+  const [{Cmd, HostConfig, Image}] = args.fake.containers;
+  const [node] = args.started;
 
   const calls = [...node.calls];
 
@@ -96,15 +97,15 @@ const spawn = async ({args, context, fake, started, version}) => {
 };
 
 // Start a fake Docker that runs a fake LND for the LND images
-const startDocker = async ({docker, lnd}) => {
+const startDocker = async args => {
   const started = [];
 
-  const daemon = lndDaemon({...lnd, started});
+  const daemon = lndDaemon({...args.lnd, started});
 
   const fake = await fakeDocker({
     daemons: {[dockerLndImage]: daemon, [versioned]: daemon},
     images: [dockerLndImage, versioned],
-    ...docker,
+    ...args.docker,
   });
 
   return {fake, started};
@@ -130,9 +131,9 @@ const tests = [
     description: 'LND uses ZMQ, given ports, extra arguments and a given seed',
     expected: makeExpected({
       bindings: {
-        '10009/tcp': [{HostPort: '10009'}],
-        '9735/tcp': [{HostPort: '9735'}],
-        '9911/tcp': [{HostPort: '9911'}],
+        '10009/tcp': binding('10009'),
+        '9735/tcp': binding('9735'),
+        '9911/tcp': binding('9911'),
       },
       chain: [
         '--bitcoind.rpchost=172.17.0.9:18443',

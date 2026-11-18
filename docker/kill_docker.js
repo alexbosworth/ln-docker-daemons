@@ -12,12 +12,12 @@ const t = 1;
 
   @returns via cbk or Promise
 */
-module.exports = ({container}, cbk) => {
+module.exports = (args, cbk) => {
   return new Promise((resolve, reject) => {
     return asyncAuto({
       // Check arguments
       validate: cbk => {
-        if (!container) {
+        if (!args.container) {
           return cbk([400, 'ExpectedContainerToKillContainer']);
         }
 
@@ -26,7 +26,7 @@ module.exports = ({container}, cbk) => {
 
       // Stop the running image
       stop: ['validate', ({}, cbk) => {
-        return container.stop({t}, err => {
+        return args.container.stop({t}, err => {
           if (!!err && err.reason === errorAlreadyStopped) {
             return cbk();
           }
@@ -45,7 +45,7 @@ module.exports = ({container}, cbk) => {
 
       // Remove the container
       remove: ['stop', ({}, cbk) => {
-        return container.remove(err => {
+        return args.container.remove(err => {
           // Exit early when the container is already gone
           if (!!err && err.statusCode === 404) {
             return cbk();

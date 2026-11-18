@@ -1,4 +1,5 @@
 const asyncAuto = require('async/auto');
+const asyncify = require('async/asyncify');
 const asyncRetry = require('async/retry');
 const {authenticatedLndGrpc} = require('lightning');
 const {getWalletInfo} = require('lightning/lnd_methods');
@@ -11,7 +12,7 @@ const {spawnDockerImage} = require('./../docker');
 const imageName = ver => !!ver ? `lightninglabs/lnd:${ver}` : dockerLndImage;
 const interval = 100;
 const join = n => n.join('');
-const localSocket = port => `localhost:${port}`;
+const localSocket = port => `localhost:${port}`; // grpc-js warns on IP names
 const macaroonPath = '/root/.lnd/data/chain/bitcoin/regtest/admin.macaroon';
 const p2pPort = '9735/tcp';
 const rpcPort = '10009/tcp';
@@ -42,7 +43,7 @@ const towerPort = '9911/tcp';
   {
     cert: <LND Base64 Serialized TLS Cert Base64 String>
     kill: ({}, [cbk]) => <Kill LND Dockers Promise>
-    macaroon: <LND Base64 Serialized Macaroon String>
+    macaroon: <LND Hex Serialized Macaroon String>
     public_key: <LND Public Key Hex String>
     socket: <LND RPC Host:Port Network Address String>
     tower_socket: <LND Tower Socket Host:Port Network Address String>
@@ -146,26 +147,29 @@ module.exports = (args, cbk) => {
         cbk);
       }],
 
-      // Create a wallet for the LND
-      createWallet: [
+      // Connect to the wallet unlocker, which throws for bad details
+      unauthenticated: [
         'getCertificate',
         'spawnDocker',
-        ({getCertificate, spawnDocker}, cbk) =>
+        asyncify(({getCertificate, spawnDocker}) =>
       {
-        const cert = getCertificate.file.toString('hex');
-        const socket = localSocket(spawnDocker.ports[rpcPort]);
+        return unauthenticatedLndGrpc({
+          cert: getCertificate.file.toString('hex'),
+          socket: localSocket(spawnDocker.ports[rpcPort]),
+        }).lnd;
+      })],
 
-        const {lnd} = unauthenticatedLndGrpc({cert, socket});
-
+      // Create a wallet for the LND
+      createWallet: ['unauthenticated', ({unauthenticated}, cbk) => {
         return asyncRetry({interval, times}, cbk => {
-          return lnd.unlocker.genSeed({}, (err, res) => {
+          return unauthenticated.unlocker.genSeed({}, (err, res) => {
             if (!!err) {
               return cbk([503, 'UnexpectedErrorGeneratingSeed', {err}]);
             }
 
             const seed = res.cipher_seed_mnemonic.join(' ');
 
-            lnd.unlocker.initWallet({
+            unauthenticated.unlocker.initWallet({
               cipher_seed_mnemonic: (args.seed || seed).split(' '),
               wallet_password: Buffer.from('password', 'utf8'),
             },
@@ -181,21 +185,24 @@ module.exports = (args, cbk) => {
         cbk);
       }],
 
-      // Wait for gRPC to respond
-      waitForRpc: [
+      // Connect with the wallet macaroon, which throws for bad details
+      authenticated: [
         'createWallet',
         'getCertificate',
         'spawnDocker',
-        ({createWallet, getCertificate, spawnDocker}, cbk) =>
+        asyncify(({createWallet, getCertificate, spawnDocker}) =>
       {
-        const {lnd} = authenticatedLndGrpc({
+        return authenticatedLndGrpc({
           cert: getCertificate.file.toString('hex'),
           macaroon: createWallet.toString('hex'),
           socket: localSocket(spawnDocker.ports[rpcPort]),
-        });
+        }).lnd;
+      })],
 
+      // Wait for gRPC to respond
+      waitForRpc: ['authenticated', ({authenticated}, cbk) => {
         return asyncRetry({interval, times}, cbk => {
-          return getWalletInfo({lnd}, cbk);
+          return getWalletInfo({lnd: authenticated}, cbk);
         },
         cbk);
       }],

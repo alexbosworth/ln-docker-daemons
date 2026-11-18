@@ -10,7 +10,7 @@ const cmd = 'generatetoaddress';
 const defaultCheckInterval = 100;
 const defaultCheckTimes = 100;
 const hasResponse = err => isCommandError(err) || !!err[2].status;
-const host = 'localhost';
+const host = '127.0.0.1'; // Published ports bind IPv4 loopback only
 const isCommandError = err => err[1] === 'UnexpectedErrorFromRpcCommand';
 const isDisconnected = err => isUnsent(err) || isLost(err);
 const isInvalid = err => err[0] === 400;

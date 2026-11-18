@@ -3,29 +3,37 @@ const {createServer} = require('node:http');
 
 const deriveHmac = (s, p) => createHmac('sha256', s).update(p).digest('hex');
 const hashAt = height => height.toString(16).padStart(64, '0');
+const infoCalls = calls => calls.filter(n => n === 'getblockchaininfo').length;
+const peerCalls = calls => calls.filter(n => n === 'getpeerinfo').length;
 const localhost = '127.0.0.1';
 const {parse} = JSON;
 const pauseMs = 150;
 const {stringify} = JSON;
 
 // Check credentials against an rpcauth the way Bitcoin Core does
-const isAuthorized = ({auth, authorization}) => {
-  const [, encoded] = authorization.split(' ');
+const isAuthorized = args => {
+  const [, encoded] = args.authorization.split(' ');
   const [user, pass] = Buffer.from(encoded, 'base64').toString().split(':');
-  const [, salt] = auth.split(/[:$]/);
+  const [, salt] = args.auth.split(/[:$]/);
 
-  return auth === `${user}:${salt}$${deriveHmac(salt, pass)}`;
+  return args.auth === `${user}:${salt}$${deriveHmac(salt, pass)}`;
 };
 
 /** Start a fake bitcoind JSON-RPC server with a chain of blocks
 
   {
     addresses: [<Coinbase Address of Block at Height Index + 1 String>]
+    [added_nodes]: {
+      <Added Node Socket String>: <Connected Socket String or Null>
+    }
     [auth]: <Only Answer Credentials Matching RPC Auth String>
     [failing_count]: <Reject Requests to Mine This Many Blocks Number>
     [generate]: <First Generate Call Behavior String>
+    [is_failing_info]: <Fail Chain Info Calls After the First Bool>
     [is_refusing_peers]: <Fail Requests to Add a Peer Bool>
+    [is_unsynced]: <Peers Are Ahead of the Chain Bool>
     [port]: <Listen Port Number>
+    [unadvertised_calls]: <Show Peer Heights as -1 For This Many Calls Number>
   }
 
   Generate behaviors are:
@@ -72,6 +80,27 @@ module.exports = args => {
 
       return {result: null};
 
+    case 'getaddednodeinfo': {
+      const [node] = params;
+      const address = (args.added_nodes || {})[node];
+
+      if (address === undefined && !peers.includes(node)) {
+        return {error: {code: -24, message: 'Node has not been added'}};
+      }
+
+      if (address === null) {
+        return {result: [{addednode: node, connected: false}]};
+      }
+
+      return {
+        result: [{
+          addednode: node,
+          addresses: [{address: address || node, connected: 'outbound'}],
+          connected: true,
+        }],
+      };
+    }
+
     case 'getblock': {
       const height = parseInt(params[0], 16);
       const vout = [{scriptPubKey: {address: addresses[height - 1]}}];
@@ -80,7 +109,24 @@ module.exports = args => {
     }
 
     case 'getblockchaininfo':
+      // Exit early when chain info fails after the first call
+      if (!!args.is_failing_info && infoCalls(calls) > 1) {
+        return {error: {code: -1, message: 'Cannot get chain info'}};
+      }
+
       return {result: {blocks: addresses.length}};
+
+    case 'getpeerinfo': {
+      // Unsynced peers had more blocks than the chain when they connected
+      const synced = addresses.length + (!!args.is_unsynced ? 1 : 0);
+
+      // Bitcoin Core shows -1 until a peer has said what its height is
+      const unadvertised = args.unadvertised_calls || 0;
+
+      const height = peerCalls(calls) <= unadvertised ? -1 : synced;
+
+      return {result: peers.map(addr => ({addr, startingheight: height}))};
+    }
 
     case 'getblockhash':
       if (params[0] > addresses.length) {

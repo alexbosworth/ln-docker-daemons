@@ -7,19 +7,19 @@ const method = require('./../../docker/kill_docker');
 const stopped = ['stop', {t: 1}];
 
 // Make a container that records how it gets stopped and removed
-const makeContainer = ({remove, stop}) => {
+const makeContainer = args => {
   const calls = [];
 
   const container = {
     remove: cbk => {
       calls.push(['remove']);
 
-      return cbk(remove);
+      return cbk(args.remove);
     },
     stop: (options, cbk) => {
       calls.push(['stop', options]);
 
-      return cbk(stop);
+      return cbk(args.stop);
     },
   };
 

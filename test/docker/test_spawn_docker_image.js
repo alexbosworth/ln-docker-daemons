@@ -5,8 +5,11 @@ const test = require('node:test');
 const fakeDocker = require('./fake_docker');
 const method = require('./../../docker/spawn_docker_image');
 
+const binding = port => [{HostIp: '127.0.0.1', HostPort: port}];
 const file = Buffer.from('file contents');
 const image = 'example/daemon:1.0';
+const longPath = `/${'a'.repeat(101)}`;
+const longUnicodePath = `/${'é'.repeat(51)}`;
 const path = '/data/file';
 const running = containers => containers.filter(n => !n.is_removed);
 
@@ -17,8 +20,8 @@ const created = {
   HostConfig: {
     AutoRemove: true,
     PortBindings: {
-      '1234/tcp': [{HostPort: '1234'}],
-      '5678/tcp': [{HostPort: ''}],
+      '1234/tcp': binding('1234'),
+      '5678/tcp': binding(''),
     },
   },
   Image: image,
@@ -48,6 +51,7 @@ const makeArgs = overrides => ({
 
 // What a started image with a published and an exposed port looks like
 const makeExpected = overrides => ({
+  copied: {},
   created,
   file,
   host: '172.17.0.2',
@@ -57,16 +61,17 @@ const makeExpected = overrides => ({
 });
 
 // Spawn the image, describe what was started, then stop it
-const spawn = async ({args, fake}) => {
-  const res = await method(args);
+const spawn = async args => {
+  const res = await method(args.args);
 
-  const [container] = fake.containers;
+  const [container] = args.fake.containers;
   const {file} = await res.getFile({path});
 
   await res.kill({});
 
   return {
     file,
+    copied: container.files || {},
     created: {
       Cmd: container.Cmd,
       ExposedPorts: container.ExposedPorts,
@@ -75,7 +80,7 @@ const spawn = async ({args, fake}) => {
       StopTimeout: container.StopTimeout,
     },
     host: res.host,
-    images: fake.images,
+    images: args.fake.images,
     ports: res.ports,
   };
 };
@@ -110,6 +115,18 @@ const tests = [
     expected: makeExpected({
       ports: {'1234/tcp': undefined, '5678/tcp': undefined},
     }),
+  },
+  {
+    args: makeArgs({...exposing, files: [{path, data: file}]}),
+    description: 'Files are copied into the container',
+    docker: {daemons: {[image]: daemon}, images: [image]},
+    expected: makeExpected({copied: {[path]: file}}),
+  },
+  {
+    args: makeArgs({...exposing, files: [{data: file, path: '/data/café'}]}),
+    description: 'Files with names beyond ASCII are copied with their names',
+    docker: {daemons: {[image]: daemon}, images: [image]},
+    expected: makeExpected({copied: {'/data/café': file}}),
   },
   {
     args: makeArgs({}),
@@ -160,6 +177,12 @@ const tests = [
     error: [503, 'ExpectedNetworkAddressForDockerContainer'],
   },
   {
+    args: makeArgs({files: [{path, data: file}]}),
+    description: 'A container that files cannot be copied into is removed',
+    docker: {fail: {copy: true}, images: [image]},
+    error: [503, 'UnexpectedErrorCopyingFilesToDockerContainer'],
+  },
+  {
     args: makeArgs({arguments: undefined}),
     description: 'Arguments are expected',
     docker: {},
@@ -170,6 +193,30 @@ const tests = [
     description: 'Exposed ports are expected to be a list',
     docker: {},
     error: [400, 'ExpectedExposedPortsArrayToSpawnDockerImage'],
+  },
+  {
+    args: makeArgs({files: {path, data: file}}),
+    description: 'Files are expected to be a list',
+    docker: {},
+    error: [400, 'ExpectedArrayOfFilesToSpawnDockerImage'],
+  },
+  {
+    args: makeArgs({files: [{path, data: 'file contents'}]}),
+    description: 'Files are expected to have data',
+    docker: {},
+    error: [400, 'ExpectedFileDataAndPathToSpawnDockerImage'],
+  },
+  {
+    args: makeArgs({files: [{data: file, path: longPath}]}),
+    description: 'File paths are expected to fit in an archive',
+    docker: {},
+    error: {message: 'ExpectedFilePathOfAtMost100BytesForTarArchive'},
+  },
+  {
+    args: makeArgs({files: [{data: file, path: longUnicodePath}]}),
+    description: 'File paths are expected to fit in an archive in bytes',
+    docker: {},
+    error: {message: 'ExpectedFilePathOfAtMost100BytesForTarArchive'},
   },
   {
     args: makeArgs({image: undefined}),

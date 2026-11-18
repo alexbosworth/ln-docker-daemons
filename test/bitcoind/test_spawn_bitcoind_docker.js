@@ -9,12 +9,13 @@ const fastForward = require('./../docker/fast_forward');
 const {getBlockchainInfo} = require('./../../bitcoinrpc');
 const method = require('./../../bitcoind/spawn_bitcoind_docker');
 
+const binding = port => [{HostIp: '127.0.0.1', HostPort: port}];
 const image = dockerBitcoindImage;
 const isAuth = arg => arg.startsWith('--rpcauth=');
 const running = containers => containers.filter(n => !n.is_removed);
 
 // The arguments Bitcoin Core is started with, other than its RPC auth
-const startArgs = ({block, tx}) => [
+const startArgs = args => [
   '--disablewallet',
   '--listen=1',
   '--persistmempool=false',
@@ -24,15 +25,15 @@ const startArgs = ({block, tx}) => [
   '--rpcbind=0.0.0.0',
   '--server',
   '--txindex',
-  `--zmqpubrawblock=tcp://*:${block}`,
-  `--zmqpubrawtx=tcp://*:${tx}`,
+  `--zmqpubrawblock=tcp://*:${args.block}`,
+  `--zmqpubrawtx=tcp://*:${args.tx}`,
 ];
 
 // Spawn Bitcoin Core, describe what was started, then stop it
-const spawn = async ({args, fake}) => {
-  const res = await method(args);
+const spawn = async args => {
+  const res = await method(args.args);
 
-  const [{Cmd, HostConfig}] = fake.containers;
+  const [{Cmd, HostConfig}] = args.fake.containers;
 
   // Bitcoin Core only answers when the RPC details returned are right
   const {blocks} = await getBlockchainInfo({
@@ -66,7 +67,7 @@ const tests = [
     args: {},
     description: 'Bitcoin Core is started with an RPC port Docker picks',
     expected: {
-      bindings: {'18443/tcp': [{HostPort: ''}]},
+      bindings: {'18443/tcp': binding('')},
       blocks: 1,
       cmd: startArgs({block: 28332, tx: 28333}),
       host: '172.17.0.2',
@@ -85,10 +86,10 @@ const tests = [
     description: 'Ports that are given are published',
     expected: {
       bindings: {
-        '18443/tcp': [{HostPort: '18443'}],
-        '18444/tcp': [{HostPort: '18444'}],
-        '38332/tcp': [{HostPort: '38332'}],
-        '38333/tcp': [{HostPort: '38333'}],
+        '18443/tcp': binding('18443'),
+        '18444/tcp': binding('18444'),
+        '38332/tcp': binding('38332'),
+        '38333/tcp': binding('38333'),
       },
       blocks: 1,
       cmd: startArgs({block: 38332, tx: 38333}),

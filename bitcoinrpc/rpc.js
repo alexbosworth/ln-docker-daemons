@@ -4,6 +4,7 @@ const {returnResult} = require('asyncjs-util');
 
 const defaultTimeout = 1000 * 30;
 const {isInteger} = Number;
+const isPositiveInteger = n => isInteger(n) && n > 0;
 const isSuccess = code => code >= 200 && code < 300;
 const isTimeout = err => ['AbortError', 'TimeoutError'].includes(err.name);
 const lostCodes = ['ECONNRESET', 'EPIPE', 'UND_ERR_CLOSED', 'UND_ERR_SOCKET'];
@@ -29,32 +30,32 @@ const unsentCodes = ['ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT'];
   @returns via cbk or Promise
   <Result Object>
 */
-module.exports = ({cmd, host, params, pass, port, timeout, user}, cbk) => {
+module.exports = (args, cbk) => {
   return new Promise((resolve, reject) => {
     return asyncAuto({
       // Check arguments
       validate: cbk => {
-        if (!cmd) {
+        if (!args.cmd) {
           return cbk([400, 'ExpectedCommandNameToExecuteRpcCall']);
         }
 
-        if (!host) {
+        if (!args.host) {
           return cbk([400, 'ExpectedRpcHostToExecuteRpcCall']);
         }
 
-        if (!params) {
+        if (!args.params) {
           return cbk([400, 'ExpectedCommandParametersToExecuteRpcCall']);
         }
 
-        if (!pass) {
+        if (!args.pass) {
           return cbk([400, 'ExpectedRpcPasswordToExecuteRpcCall']);
         }
 
-        if (timeout !== undefined && !(isInteger(timeout) && timeout > 0)) {
+        if (args.timeout !== undefined && !isPositiveInteger(args.timeout)) {
           return cbk([400, 'ExpectedPositiveTimeoutToExecuteRpcCall']);
         }
 
-        if (!user) {
+        if (!args.user) {
           return cbk([400, 'ExpectedRpcUsernameToExecuteRpcCall']);
         }
 
@@ -64,17 +65,21 @@ module.exports = ({cmd, host, params, pass, port, timeout, user}, cbk) => {
       // Send request to the server, failures are returned rather than thrown
       request: ['validate', async ({}) => {
         const controller = new AbortController();
-        const credentials = Buffer.from(`${user}:${pass}`);
+        const credentials = Buffer.from(`${args.user}:${args.pass}`);
 
         // Unlike AbortSignal.timeout, this timer keeps the process alive
         const timer = setTimeout(() => {
           return controller.abort(new DOMException(timeoutMessage, timedOut));
         },
-        timeout || defaultTimeout);
+        args.timeout || defaultTimeout);
 
         try {
-          const response = await fetch(`http://${host}:${port}/`, {
-            body: stringify({params, id: `${++requests}`, method: cmd}),
+          const response = await fetch(`http://${args.host}:${args.port}/`, {
+            body: stringify({
+              id: `${++requests}`,
+              method: args.cmd,
+              params: args.params,
+            }),
             headers: {
               'Authorization': `Basic ${credentials.toString('base64')}`,
               'Content-Type': 'application/json',
@@ -106,7 +111,7 @@ module.exports = ({cmd, host, params, pass, port, timeout, user}, cbk) => {
 
         // The request timed out so the command may have been executed
         if (isTimeout(err)) {
-          return cbk([503, 'TimedOutWaitingForRpcResponse', {cmd}]);
+          return cbk([503, 'TimedOutWaitingForRpcResponse', {cmd: args.cmd}]);
         }
 
         // Undici puts the underlying failure reason into the error cause
@@ -118,7 +123,7 @@ module.exports = ({cmd, host, params, pass, port, timeout, user}, cbk) => {
         const reason = failure || cause;
 
         const details = {
-          cmd,
+          cmd: args.cmd,
           code,
           err,
           message: reason.message || err.message,
@@ -139,7 +144,7 @@ module.exports = ({cmd, host, params, pass, port, timeout, user}, cbk) => {
 
       // Parse the response body as a JSON-RPC response object
       parseBody: ['checkRequest', 'request', asyncify(({request}) => {
-        const details = {cmd, status: request.statusCode};
+        const details = {cmd: args.cmd, status: request.statusCode};
 
         try {
           const body = parse(request.body);
@@ -164,7 +169,7 @@ module.exports = ({cmd, host, params, pass, port, timeout, user}, cbk) => {
           return cbk([
             503,
             'UnexpectedErrorFromRpcCommand',
-            {cmd, code: error.code, message: error.message},
+            {cmd: args.cmd, code: error.code, message: error.message},
           ]);
         }
 
@@ -173,7 +178,7 @@ module.exports = ({cmd, host, params, pass, port, timeout, user}, cbk) => {
           return cbk([
             503,
             'UnexpectedRpcServiceResponse',
-            {cmd, status: request.statusCode},
+            {cmd: args.cmd, status: request.statusCode},
           ]);
         }
 

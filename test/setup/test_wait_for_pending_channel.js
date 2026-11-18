@@ -10,8 +10,12 @@ const {channel} = fakeLnd;
 const normal = {listed: [true], pending: [true], policies: [true]};
 
 // Wait for the channel to be pending, then describe the pending channel
-const wait = async ({args, lnd}) => {
-  const res = await method({lnd, id: channel.transaction_id, ...args});
+const wait = async args => {
+  const res = await method({
+    id: channel.transaction_id,
+    lnd: args.lnd,
+    ...args.args,
+  });
 
   return {
     is_opening: res.channel.is_opening,

@@ -34,11 +34,12 @@ const defaultBitcoindRpcPort = 18443;
     add_chain_peer: <Add Peer Function> ({socket}) => {}
     cert: <LND Base64 Serialized TLS Cert>
     chain_socket: <Chain P2P Socket String>
+    docker_host: <LND Docker Network Host String>
     generate: ({address, count}, cbk) => <Generate to Address Promise>
     get_block_info: <Get Block Info Function> ({id}) => {}
     kill: ({}, [cbk]) => <Kill LND Daemon Promise>
     ln_socket: <LN P2P Socket String>
-    macaroon: <LND Base64 Serialized Macaroon String>
+    macaroon: <LND Hex Serialized Macaroon String>
     public_key: <Identity Public Key Hex String>
     socket: <LND RPC Host:Port Network Address String>
     tower_socket: <LND Tower Socket Host:Port Network Address String>
@@ -125,24 +126,25 @@ module.exports = (args, cbk) => {
         const dockers = [spawnChainDaemon, spawnLightningDaemon];
 
         return cbk(null, {
-          add_chain_peer: ({socket}) => addPeer({
-            socket,
+          add_chain_peer: args => addPeer({
             pass: spawnChainDaemon.rpc_pass,
             port: spawnChainDaemon.rpc_port,
+            socket: args.socket,
             user: spawnChainDaemon.rpc_user,
           }),
           cert: spawnLightningDaemon.cert,
           chain_socket: `${spawnChainDaemon.host}`,
-          generate: ({address, count}, cbk) => generateToAddress({
-            address,
-            count,
+          docker_host: spawnLightningDaemon.host,
+          generate: (args, cbk) => generateToAddress({
+            address: args.address,
+            count: args.count,
             pass: spawnChainDaemon.rpc_pass,
             port: spawnChainDaemon.rpc_port,
             user: spawnChainDaemon.rpc_user,
           },
           cbk),
-          get_block_info: ({id}) => getBlockInfo({
-            id,
+          get_block_info: args => getBlockInfo({
+            id: args.id,
             pass: spawnChainDaemon.rpc_pass,
             port: spawnChainDaemon.rpc_port,
             user: spawnChainDaemon.rpc_user,

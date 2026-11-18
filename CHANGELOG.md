@@ -1,5 +1,20 @@
 # Versions
 
+## 9.0.0
+
+- `spawnLightningDocker`: Add `docker_host` to reach LND from other containers
+- `spawnLoopServerDocker`: Add method to run a regtest Loop server
+- Update `lightning` dependency to 14.0.0
+
+### Breaking Changes
+
+- Container ports are published on `127.0.0.1` only, not on every network
+  interface. On Docker Engine before 28.0.0, other hosts on the same network
+  segment can still reach ports published on `127.0.0.1`
+- Container ports no longer answer on IPv6 `::1`, so clients that resolve
+  `localhost` to `::1` need to fall back to `127.0.0.1` to use the returned
+  `localhost` sockets
+
 ## 8.1.4
 
 - Change default LND version to v0.21.5-beta

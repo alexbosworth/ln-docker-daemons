@@ -1,5 +1,6 @@
 const asyncAuto = require('async/auto');
 const asyncEach = require('async/each');
+const asyncify = require('async/asyncify');
 const asyncMapSeries = require('async/mapSeries');
 const asyncRetry = require('async/retry');
 const {authenticatedLndGrpc} = require('lightning');
@@ -89,56 +90,68 @@ module.exports = (args, cbk) => {
               return stopNodes(started(spawned), () => cbk(failure.reason));
             }
 
-            return cbk(null, started(spawned).map(lightningDocker => {
-              const id = lightningDocker.public_key;
-
-              const {lnd} = authenticatedLndGrpc({
-                cert: lightningDocker.cert,
-                macaroon: lightningDocker.macaroon,
-                socket: lightningDocker.socket,
-              });
-
-              return {
-                id,
-                lnd,
-                chain: {
-                  addPeer: lightningDocker.add_chain_peer,
-                  generateToAddress: lightningDocker.generate,
-                  getBlockInfo: lightningDocker.get_block_info,
-                  socket: lightningDocker.chain_socket,
-                },
-                generate: ({address, count}, cbk) => {
-                  return generateBlocks({
-                    address,
-                    count,
-                    lnd,
-                    generate: lightningDocker.generate,
-                  },
-                  cbk);
-                },
-                kill: lightningDocker.kill,
-                public_key: id,
-                rpc: ({macaroon}) => {
-                  const {lnd} = authenticatedLndGrpc({
-                    macaroon,
-                    cert: lightningDocker.cert,
-                    socket: lightningDocker.socket,
-                  });
-
-                  return {lnd};
-                },
-                socket: lightningDocker.ln_socket,
-                tower: lightningDocker.tower_socket,
-              };
-            }));
+            return cbk(null, started(spawned));
           });
         },
         cbk);
       }],
 
+      // Make an LND API object for each node, which throws for bad details
+      lnds: ['spawn', asyncify(({spawn}) => {
+        return spawn.map(lightningDocker => {
+          return authenticatedLndGrpc({
+            cert: lightningDocker.cert,
+            macaroon: lightningDocker.macaroon,
+            socket: lightningDocker.socket,
+          }).lnd;
+        });
+      })],
+
+      // Describe each node of the cluster
+      cluster: ['lnds', 'spawn', ({lnds, spawn}, cbk) => {
+        return cbk(null, spawn.map((lightningDocker, i) => {
+          const id = lightningDocker.public_key;
+          const lnd = lnds[i];
+
+          return {
+            id,
+            lnd,
+            chain: {
+              addPeer: lightningDocker.add_chain_peer,
+              generateToAddress: lightningDocker.generate,
+              getBlockInfo: lightningDocker.get_block_info,
+              socket: lightningDocker.chain_socket,
+            },
+            generate: (args, cbk) => {
+              return generateBlocks({
+                lnd,
+                address: args.address,
+                count: args.count,
+                generate: lightningDocker.generate,
+              },
+              cbk);
+            },
+            kill: lightningDocker.kill,
+            public_key: id,
+            // Making the connection throws for a macaroon that is not valid
+            rpc: args => {
+              const {lnd} = authenticatedLndGrpc({
+                cert: lightningDocker.cert,
+                macaroon: args.macaroon,
+                socket: lightningDocker.socket,
+              });
+
+              return {lnd};
+            },
+            socket: lightningDocker.ln_socket,
+            tower: lightningDocker.tower_socket,
+          };
+        }));
+      }],
+
       // Connect nodes in the cluster to each other
-      connect: ['spawn', ({spawn}, cbk) => {
-        return asyncEach(pairs(spawn), (pair, cbk) => {
+      connect: ['cluster', ({cluster}, cbk) => {
+        return asyncEach(pairs(cluster), (pair, cbk) => {
           const [a, b] = pair.map(({chain}) => chain);
 
           return a.addPeer({socket: b.socket}).then(() => cbk(), cbk);
@@ -147,18 +160,18 @@ module.exports = (args, cbk) => {
       }],
 
       // Open channels between neighboring nodes, one at a time
-      channels: ['connect', 'spawn', ({spawn}, cbk) => {
+      channels: ['cluster', 'connect', ({cluster}, cbk) => {
         // Exit early when there is no channel capacity to create channels
         if (!args.capacity) {
           return cbk(null, []);
         }
 
-        return asyncMapSeries(line(spawn), ([from, to], cbk) => {
+        return asyncMapSeries(line(cluster), ([from, to], cbk) => {
           return setupChannel({
             capacity: args.capacity,
-            generate: spawn[from].generate,
-            lnd: spawn[from].lnd,
-            to: spawn[to],
+            generate: cluster[from].generate,
+            lnd: cluster[from].lnd,
+            to: cluster[to],
           },
           (err, res) => {
             if (!!err) {
@@ -178,11 +191,11 @@ module.exports = (args, cbk) => {
       }],
 
       // Final set of nodes
-      nodes: ['channels', 'connect', 'spawn', ({channels, spawn}, cbk) => {
+      nodes: ['channels', 'cluster', ({channels, cluster}, cbk) => {
         return cbk(null, {
           channels,
-          kill: ({}) => asyncEach(spawn, ({kill}, cbk) => kill({}, cbk)),
-          nodes: spawn.map(node => ({
+          kill: ({}) => asyncEach(cluster, ({kill}, cbk) => kill({}, cbk)),
+          nodes: cluster.map(node => ({
             generate: node.generate,
             id: node.id,
             kill: node.kill,

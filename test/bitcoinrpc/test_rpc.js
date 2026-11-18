@@ -38,9 +38,9 @@ const matching = want => err => {
 };
 
 // Start a server, closing it right away when connections should be refused
-const startServer = ({refuse, respond}) => {
+const startServer = args => {
   return new Promise(resolve => {
-    const server = createServer(respond);
+    const server = createServer(args.respond);
 
     // Stop the server and any connections still open to it
     const kill = () => {
@@ -53,7 +53,7 @@ const startServer = ({refuse, respond}) => {
       const {port} = server.address();
 
       // Exit early when connections to the server should be refused
-      if (!!refuse) {
+      if (!!args.refuse) {
         return server.close(() => resolve({kill, port}));
       }
 

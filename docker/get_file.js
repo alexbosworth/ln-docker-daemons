@@ -17,16 +17,16 @@ const {concat} = Buffer;
     file: <File Buffer Object>
   }
 */
-module.exports = ({container, path}, cbk) => {
+module.exports = (args, cbk) => {
   return new Promise((resolve, reject) => {
     return asyncAuto({
       // Check arguments
       validate: cbk => {
-        if (!container) {
+        if (!args.container) {
           return cbk([400, 'ExpectedContainerToGetFileFromDockerContainer']);
         }
 
-        if (!path) {
+        if (!args.path) {
           return cbk([400, 'ExpectedFilePathToGetFileFromDockerContainer']);
         }
 
@@ -35,7 +35,7 @@ module.exports = ({container, path}, cbk) => {
 
       // Get archive
       getArchive: ['validate', ({}, cbk) => {
-        return container.getArchive({path}, (err, stream) => {
+        return args.container.getArchive({path: args.path}, (err, stream) => {
           // Exit early when there are no files at the path
           if (!!err && err.statusCode === 404) {
             return cbk([404, 'FailedToFindFileAtPathInContainer']);

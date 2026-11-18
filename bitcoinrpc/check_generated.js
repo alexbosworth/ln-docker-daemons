@@ -8,7 +8,7 @@ const getBlockchainInfo = require('./get_blockchain_info');
 const rpc = require('./rpc');
 const unknownGeneratedError = require('./unknown_generated_error');
 
-const host = 'localhost';
+const host = '127.0.0.1'; // Published ports bind IPv4 loopback only
 const txVerbosityFlag = 2;
 
 /** Check what blocks a failed generate request made

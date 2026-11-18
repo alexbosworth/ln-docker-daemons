@@ -10,13 +10,19 @@
   @returns
   [<Error Code Number>, <Error Message String>, <Error Details Object>]
 */
-module.exports = ({count, err, height, start}) => {
-  const [, cause, details] = err;
+module.exports = args => {
+  const [, cause, details] = args.err;
   const {code} = details || {};
 
   return [
     503,
     'UnknownIfBlocksWereGenerated',
-    {cause, code, count, height, start},
+    {
+      cause,
+      code,
+      count: args.count,
+      height: args.height,
+      start: args.start,
+    },
   ];
 };

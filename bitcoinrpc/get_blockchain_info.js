@@ -4,7 +4,7 @@ const {returnResult} = require('asyncjs-util');
 const rpc = require('./rpc');
 
 const cmd = 'getblockchaininfo';
-const host = 'localhost';
+const host = '127.0.0.1'; // Published ports bind IPv4 loopback only
 const params = [];
 
 /** Get blockchain info from Bitcoin Core daemon
@@ -21,20 +21,20 @@ const params = [];
     blocks: <Best Chain Block Height Number>
   }
 */
-module.exports = ({pass, port, timeout, user}, cbk) => {
+module.exports = (args, cbk) => {
   return new Promise((resolve, reject) => {
     return asyncAuto({
       // Check arguments
       validate: cbk => {
-        if (!pass) {
+        if (!args.pass) {
           return cbk([400, 'ExpectedRpcPasswordToGetBlockchainInfo']);
         }
 
-        if (!port) {
+        if (!args.port) {
           return cbk([400, 'ExpectedRpcPortNumberToGetBlockchainInfo']);
         }
 
-        if (!user) {
+        if (!args.user) {
           return cbk([400, 'ExpectedRpcUsernameToGetBlockchainInfo']);
         }
 
@@ -43,7 +43,16 @@ module.exports = ({pass, port, timeout, user}, cbk) => {
 
       // Execute request
       request: ['validate', ({}, cbk) => {
-        return rpc({cmd, host, pass, params, port, timeout, user}, cbk);
+        return rpc({
+          cmd,
+          host,
+          params,
+          pass: args.pass,
+          port: args.port,
+          timeout: args.timeout,
+          user: args.user,
+        },
+        cbk);
       }],
     },
     returnResult({reject, resolve, of: 'request'}, cbk));

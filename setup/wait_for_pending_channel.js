@@ -22,15 +22,15 @@ module.exports = (args, cbk) => {
     return cbk([400, 'ExpectedAuthenticatedLndToWaitForChannelPending']);
   }
 
-  const {id} = args;
-
   return asyncRetry({interval, times}, cbk => {
     return getPendingChannels({lnd: args.lnd}, (err, res) => {
       if (!!err) {
         return cbk(err);
       }
 
-      const channel = res.pending_channels.find(n => n.transaction_id === id);
+      const channel = res.pending_channels.find(n => {
+        return n.transaction_id === args.id;
+      });
 
       if (!channel) {
         return cbk([503, 'FailedToFindPendingChannelWithTransactionId']);

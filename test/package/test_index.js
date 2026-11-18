@@ -12,6 +12,7 @@ test('The package exports its methods', () => {
     'spawnLightningCluster',
     'spawnLightningDocker',
     'spawnLndDocker',
+    'spawnLoopServerDocker',
   ]);
 
   return deepEqual(exported.every(n => !!lnDockerDaemons[n].call), true);

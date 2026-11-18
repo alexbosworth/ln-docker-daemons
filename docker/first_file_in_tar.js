@@ -21,11 +21,11 @@ const typeOffset = 156;
     [file]: <File Buffer Object>
   }
 */
-module.exports = ({tar}) => {
+module.exports = args => {
   let offset = 0;
 
-  while (offset + blockSize <= tar.length) {
-    const header = tar.subarray(offset, offset + blockSize);
+  while (offset + blockSize <= args.tar.length) {
+    const header = args.tar.subarray(offset, offset + blockSize);
 
     // Exit early when hitting the end of archive marker
     if (header.every(isZero)) {
@@ -37,7 +37,7 @@ module.exports = ({tar}) => {
 
     // Exit early when this is a regular entry
     if (!metaTypes.includes(fromCharCode(header[typeOffset]))) {
-      return {file: tar.subarray(start, start + size)};
+      return {file: args.tar.subarray(start, start + size)};
     }
 
     offset = start + ceil(size / blockSize) * blockSize;

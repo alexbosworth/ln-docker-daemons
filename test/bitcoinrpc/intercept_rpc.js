@@ -19,13 +19,13 @@ const socketFailure = (code, message) => {
   @returns
   <Fetch Function> (url, options) => <Response Promise>
 */
-module.exports = ({method, reply}) => (url, options) => {
+module.exports = args => (url, options) => {
   // Exit early when the request is for another method
-  if (parse(options.body).method !== method) {
+  if (parse(options.body).method !== args.method) {
     return fetch(url, options);
   }
 
-  return reply();
+  return args.reply();
 };
 
 // Answer with a JSON-RPC response body

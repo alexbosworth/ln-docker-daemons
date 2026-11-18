@@ -7,7 +7,7 @@ const method = require('./../../cluster/generate_blocks');
 const txId = Buffer.alloc(32).toString('hex');
 
 // Make a generate function and LND object that record how they are called
-const makeMocks = ({failure, utxos}) => {
+const makeMocks = args => {
   const calls = {generated: [], polls: 0};
 
   const utxo = {
@@ -21,7 +21,9 @@ const makeMocks = ({failure, utxos}) => {
 
   // Return the next count of UTXOs per poll, the last repeating, null fails
   const listUnspent = ({}, cbk) => {
-    const count = utxos[Math.min(calls.polls++, utxos.length - 1)];
+    const index = Math.min(calls.polls++, args.utxos.length - 1);
+
+    const count = args.utxos[index];
 
     if (count === null) {
       return cbk({details: 'Unavailable'});
@@ -30,10 +32,10 @@ const makeMocks = ({failure, utxos}) => {
     return cbk(null, {utxos: [...Array(count)].map(() => utxo)});
   };
 
-  const generate = (args, cbk) => {
-    calls.generated.push(args);
+  const generate = (request, cbk) => {
+    calls.generated.push(request);
 
-    return cbk(failure);
+    return cbk(args.failure);
   };
 
   const lnd = {

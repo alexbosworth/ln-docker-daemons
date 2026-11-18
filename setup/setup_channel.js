@@ -18,9 +18,9 @@ const interval = 100;
 const times = 1500;
 
 // Generate blocks, passing back a failure without async wrapping it
-const generateBlocks = ({generate, request}, cbk) => {
+const generateBlocks = (args, cbk) => {
   return Promise.resolve()
-    .then(() => generate(request))
+    .then(() => args.generate(args.request))
     .then(() => cbk(), cbk);
 };
 

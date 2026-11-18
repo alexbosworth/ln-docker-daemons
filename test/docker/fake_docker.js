@@ -2,24 +2,54 @@ const {createServer} = require('node:http');
 
 const blockSize = 512;
 const {ceil} = Math;
+const checksumOffset = 148;
 const {concat} = Buffer;
 const firstPickedPort = 32768;
 const {fromEntries} = Object;
 const {keys} = Object;
+const parseOctal = n => parseInt(n.replace(/\0.*$/, '').trim(), 8);
 const {stringify} = JSON;
 
 // Make a tar archive holding one file
-const makeTar = ({data, name}) => {
+const makeTar = args => {
   const header = Buffer.alloc(blockSize);
-  const padded = Buffer.alloc(ceil(data.length / blockSize) * blockSize);
+  const padded = Buffer.alloc(ceil(args.data.length / blockSize) * blockSize);
 
-  header.write(name, 0, 'ascii');
-  header.write(data.length.toString(8).padStart(11, '0'), 124, 'ascii');
+  header.write(args.path, 0, 'ascii');
+  header.write(args.data.length.toString(8).padStart(11, '0'), 124, 'ascii');
   header.write('0', 156, 'ascii');
 
-  data.copy(padded);
+  args.data.copy(padded);
 
   return concat([header, padded, Buffer.alloc(blockSize * 2)]);
+};
+
+// Read the files in a tar archive, or nothing when a header is not valid
+const filesInTar = (tar, files = {}) => {
+  const header = tar.subarray(0, blockSize);
+
+  // Exit early when hitting the end of archive marker
+  if (header.length < blockSize || header.every(n => !n)) {
+    return files;
+  }
+
+  const checksum = parseOctal(header.toString('ascii', checksumOffset, 156));
+
+  // The checksum is summed with spaces in place of the checksum
+  const summed = Buffer.from(header).fill(' ', checksumOffset, 156);
+
+  // Exit early when the header checksum is not right
+  if (summed.reduce((sum, byte) => sum + byte, 0) !== checksum) {
+    return undefined;
+  }
+
+  const entryPath = header.toString('utf8', 0, 100).replace(/\0.*$/, '');
+  const size = parseOctal(header.toString('ascii', 124, 136));
+
+  const data = tar.subarray(blockSize, blockSize + size);
+  const next = blockSize + ceil(size / blockSize) * blockSize;
+
+  return filesInTar(tar.subarray(next), {...files, [`/${entryPath}`]: data});
 };
 
 // A container without a daemon serves no files and no ports
@@ -32,6 +62,7 @@ const noDaemon = () => ({files: {}, kill: () => {}, ports: {}});
       <Image Name String>: ({cmd}) => <Started Daemon Promise>
     }
     [fail]: {
+      [copy]: <Fail Copying Files Into Containers Bool>
       [creates]: [<Fail Creating a Container of Image Name String>]
       [image]: <Fail Checking For Images Bool>
       [inspect]: <Fail Inspecting Containers Bool>
@@ -50,6 +81,9 @@ const noDaemon = () => ({files: {}, kill: () => {}, ports: {}});
       ExposedPorts: <Exposed Ports Object>
       HostConfig: <Host Configuration Object>
       Image: <Image Name String>
+      [files]: {
+        <Copied File Path String>: <File Contents Buffer Object>
+      }
       id: <Container Id String>
       [is_forced]: <Container Was Force Removed Bool>
       [is_removed]: <Container Was Removed Bool>
@@ -67,7 +101,6 @@ module.exports = async args => {
   const containers = [];
   const daemons = {...args.daemons};
   const fail = {...args.fail};
-  const {network} = args;
 
   const creates = [...(fail.creates || [])];
   let picked = 0;
@@ -109,7 +142,9 @@ module.exports = async args => {
   // Describe a container the way Docker inspects it
   const describe = container => {
     const ports = keys(container.ports).reduce((sum, port) => {
-      sum[port] = [{HostIp: '0.0.0.0', HostPort: `${container.ports[port]}`}];
+      const [{HostIp}] = container.HostConfig.PortBindings[port];
+
+      sum[port] = [{HostIp, HostPort: `${container.ports[port]}`}];
 
       return sum;
     },
@@ -118,10 +153,10 @@ module.exports = async args => {
     return {
       Id: container.id,
       NetworkSettings: {
-        Networks: network === 'none' ? undefined : {
+        Networks: args.network === 'none' ? undefined : {
           bridge: {IPAddress: container.ip},
         },
-        Ports: network === 'unpublished' ? null : ports,
+        Ports: args.network === 'unpublished' ? null : ports,
       },
     };
   };
@@ -217,6 +252,30 @@ module.exports = async args => {
       return reply(204);
     }],
 
+    [/^PUT \/containers\/(\w+)\/archive$/, ({match, raw, reply, url}) => {
+      const container = find(match[1]);
+      const path = url.searchParams.get('path');
+
+      if (!!fail.copy) {
+        return reply(500, {message: 'Docker failed to copy the files'});
+      }
+
+      const files = filesInTar(raw);
+
+      if (!files) {
+        return reply(400, {message: 'archive/tar: invalid tar header'});
+      }
+
+      // Files land relative to the path the archive is copied into
+      const copied = keys(files).map(file => {
+        return [`${path.replace(/\/$/, '')}${file}`, files[file]];
+      });
+
+      container.files = {...container.files, ...fromEntries(copied)};
+
+      return reply(200, {});
+    }],
+
     [/^GET \/containers\/(\w+)\/archive$/, ({match, res, reply, url}) => {
       const path = url.searchParams.get('path');
 
@@ -228,7 +287,7 @@ module.exports = async args => {
 
       res.writeHead(200, {'Content-Type': 'application/x-tar'});
 
-      return res.end(makeTar({data, name: path.split('/').pop()}));
+      return res.end(makeTar({data, path: path.split('/').pop()}));
     }],
 
     [/^/, ({reply}) => reply(404, {message: 'page not found'})],
@@ -250,6 +309,7 @@ module.exports = async args => {
         res,
         url,
         body: concat(chunks).toString(),
+        raw: concat(chunks),
         match: request.match(pattern),
         reply: (code, json) => {
           res.writeHead(code, {'Content-Type': 'application/json'});

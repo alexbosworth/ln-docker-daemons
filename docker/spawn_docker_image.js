@@ -1,13 +1,19 @@
 const asyncAuto = require('async/auto');
+const asyncify = require('async/asyncify');
 const asyncRetry = require('async/retry');
 const Dockerode = require('dockerode');
 const {returnResult} = require('asyncjs-util');
 
 const getFile = require('./get_file');
 const killDocker = require('./kill_docker');
+const makeTar = require('./make_tar');
 
+const copyPath = '/';
 const {isArray} = Array;
+const isFile = n => !!n && Buffer.isBuffer(n.data) && isString(n.path);
+const isString = n => typeof n === 'string';
 const {keys} =  Object;
+const localhostIp = '127.0.0.1';
 const stopAfterRuntimeSeconds = 60;
 
 /** Spawn a new docker image
@@ -17,6 +23,10 @@ const stopAfterRuntimeSeconds = 60;
   {
     arguments: [<Command Arguments String>]
     [expose]: [<Expose Port String>]
+    [files]: [{
+      data: <File Contents Buffer Object>
+      path: <Absolute Path in Container String>
+    }]
     image: <Image Name String>
     ports: {
       <Internal Port String>: <External Port Number>
@@ -33,24 +43,32 @@ const stopAfterRuntimeSeconds = 60;
     }
   }
 */
-module.exports = ({arguments, expose, image, ports}, cbk) => {
+module.exports = (args, cbk) => {
   return new Promise((resolve, reject) => {
     return asyncAuto({
       // Check arguments
       validate: cbk => {
-        if (!isArray(arguments)) {
+        if (!isArray(args.arguments)) {
           return cbk([400, 'ExpectedArgumentsListToSpawnDockerImage']);
         }
 
-        if (!!expose && !isArray(expose)) {
+        if (!!args.expose && !isArray(args.expose)) {
           return cbk([400, 'ExpectedExposedPortsArrayToSpawnDockerImage']);
         }
 
-        if (!image) {
+        if (!!args.files && !isArray(args.files)) {
+          return cbk([400, 'ExpectedArrayOfFilesToSpawnDockerImage']);
+        }
+
+        if (!!args.files && args.files.some(n => !isFile(n))) {
+          return cbk([400, 'ExpectedFileDataAndPathToSpawnDockerImage']);
+        }
+
+        if (!args.image) {
           return cbk([400, 'ExpectedImageRepoNameToSpawnDockerImage']);
         }
 
-        if (!ports) {
+        if (!args.ports) {
           return cbk([400, 'ExpectedPortBindingsToSpawnDockerImage']);
         }
 
@@ -62,7 +80,7 @@ module.exports = ({arguments, expose, image, ports}, cbk) => {
 
       // Check if the image is cached
       getImage: ['docker', ({docker}, cbk) => {
-        return docker.getImage(image).inspect((err, res) => {
+        return docker.getImage(args.image).inspect((err, res) => {
           // Exit early when the image is not cached
           if (!!err && err.statusCode === 404) {
             return cbk();
@@ -87,7 +105,7 @@ module.exports = ({arguments, expose, image, ports}, cbk) => {
           return cbk();
         }
 
-        return docker.pull(image, (err, stream) => {
+        return docker.pull(args.image, (err, stream) => {
           if (!!err) {
             return cbk([503, 'FailedToPullImageToSpawnDockerImage', {err}]);
           }
@@ -102,11 +120,11 @@ module.exports = ({arguments, expose, image, ports}, cbk) => {
         });
       }],
 
-      // Create the container
-      container: ['docker', 'pull', ({docker}, cbk) => {
+      // Create the container after archiving, so a throw leaves no container
+      container: ['archive', 'docker', 'pull', ({docker}, cbk) => {
         return docker.createContainer({
-          Cmd: arguments,
-          ExposedPorts: (expose || []).reduce((sum, port) => {
+          Cmd: args.arguments,
+          ExposedPorts: (args.expose || []).reduce((sum, port) => {
             sum[port.toString()] = {};
 
             return sum;
@@ -114,15 +132,21 @@ module.exports = ({arguments, expose, image, ports}, cbk) => {
           {}),
           HostConfig: {
             AutoRemove: true,
-            PortBindings: keys(ports).reduce((sum, port) => {
-              // Docker picks a free host port when none is specified
-              sum[port] = [{HostPort: !ports[port] ? '' : `${ports[port]}`}];
+            PortBindings: keys(args.ports).reduce((sum, port) => {
+              const hostPort = args.ports[port];
+
+              // Ports are published on localhost only, not other interfaces
+              sum[port] = [{
+                HostIp: localhostIp,
+                // Docker picks a free host port when none is specified
+                HostPort: !hostPort ? '' : `${hostPort}`,
+              }];
 
               return sum;
             },
             {}),
           },
-          Image: image,
+          Image: args.image,
           StopTimeout: stopAfterRuntimeSeconds,
         },
         (err, container) => {
@@ -134,8 +158,40 @@ module.exports = ({arguments, expose, image, ports}, cbk) => {
         });
       }],
 
+      // Archive the files to copy in, which checks that their paths fit
+      archive: ['validate', asyncify(({}) => {
+        // Exit early when there are no files to copy
+        if (!args.files || !args.files.length) {
+          return;
+        }
+
+        return makeTar({files: args.files}).tar;
+      })],
+
+      // Copy files into the container before it starts
+      copy: ['archive', 'container', ({archive, container}, cbk) => {
+        // Exit early when there are no files to copy
+        if (!archive) {
+          return cbk();
+        }
+
+        return container.putArchive(archive, {path: copyPath}, err => {
+          // Exit early when the files were copied
+          if (!err) {
+            return cbk();
+          }
+
+          // Remove the container so a failed copy does not leave it behind
+          return container.remove({force: true}, () => cbk([
+            503,
+            'UnexpectedErrorCopyingFilesToDockerContainer',
+            {err},
+          ]));
+        });
+      }],
+
       // Start the image
-      start: ['container', 'docker', ({container, docker}, cbk) => {
+      start: ['container', 'copy', ({container}, cbk) => {
         return asyncRetry({}, cbk => {
           return container.start(err => {
             if (!!err) {
@@ -182,9 +238,11 @@ module.exports = ({arguments, expose, image, ports}, cbk) => {
 
           return cbk(null, {
             host,
-            getFile: ({path}, cbk) => getFile({container, path}, cbk),
+            getFile: (args, cbk) => {
+              return getFile({container, path: args.path}, cbk);
+            },
             kill: ({}, cbk) => killDocker({container}, cbk),
-            ports: keys(ports).reduce((sum, port) => {
+            ports: keys(args.ports).reduce((sum, port) => {
               const [binding] = published[port] || [];
 
               sum[port] = !binding ? undefined : Number(binding.HostPort);

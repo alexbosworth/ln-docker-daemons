@@ -26,14 +26,14 @@ const makeTar = data => {
 };
 
 // Make a container that answers archive requests with an error or a stream
-const makeContainer = ({err, stream}) => {
+const makeContainer = args => {
   const paths = [];
 
   const container = {
     getArchive: (options, cbk) => {
       paths.push(options.path);
 
-      return cbk(err, stream);
+      return cbk(args.err, args.stream);
     },
   };
 

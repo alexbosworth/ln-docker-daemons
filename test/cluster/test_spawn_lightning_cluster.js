@@ -24,47 +24,50 @@ const running = containers => containers.filter(n => !n.is_removed);
 delete process.env.DOCKER_LND_VERSION;
 
 // Spawn a cluster, describe what was started, then stop it
-const spawn = async ({args, bitcoinds, fake, lnds}) => {
-  const cluster = await method(args);
+const spawn = async args => {
+  const cluster = await method(args.args);
 
   const ids = cluster.nodes.map(node => node.id);
-  const live = running(fake.containers).length;
+  const live = running(args.fake.containers).length;
 
   await cluster.kill({});
 
   return {
     live,
     channels: cluster.channels,
-    created: fake.containers.length,
+    created: args.fake.containers.length,
     ids: [...ids].sort(),
-    openers: lnds.filter(isOpener).map(lnd => ids.indexOf(lnd.public_key)),
-    peers: bitcoinds.flatMap(n => n.peers).length,
+    openers: args.lnds.filter(isOpener).map(n => ids.indexOf(n.public_key)),
+    peers: args.bitcoinds.flatMap(n => n.peers).length,
   };
 };
 
 // Start a fake Docker whose containers run a fake bitcoind or a fake LND
-const startDocker = async ({bitcoind, docker}) => {
+const startDocker = async args => {
   const bitcoinds = [];
   const lnds = [];
 
   const fake = await fakeDocker({
     images,
     daemons: {
-      [dockerBitcoindImage]: bitcoindDaemon({...bitcoind, started: bitcoinds}),
+      [dockerBitcoindImage]: bitcoindDaemon({
+        ...args.bitcoind,
+        started: bitcoinds,
+      }),
       [dockerLndImage]: lndDaemon({started: lnds}),
     },
-    ...docker,
+    ...args.docker,
   });
 
   return {bitcoinds, fake, lnds};
 };
 
 // Use the node of a default cluster, describe it, then stop the cluster
-const useNode = async ({bitcoinds, lnds}) => {
+const useNode = async args => {
   const cluster = await method({});
 
-  const [bitcoind] = bitcoinds;
-  const [lnd] = lnds;
+  const [bitcoind] = args.bitcoinds;
+  const [lnd] = args.lnds;
   const [node] = cluster.nodes;
 
   const badMacaroon = node.rpc({macaroon: '00'});

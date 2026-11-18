@@ -9,21 +9,21 @@ const {concat} = Buffer;
 const file = Buffer.from('file contents');
 
 // Make a tar entry with a header and padded data
-const makeEntry = ({data, name, type}) => {
+const makeEntry = args => {
   const header = Buffer.alloc(blockSize);
 
-  header.write(name, 0, 'ascii');
-  header.write(data.length.toString(8).padStart(11, '0'), 124, 'ascii');
-  header.write(type, 156, 'ascii');
+  header.write(args.path, 0, 'ascii');
+  header.write(args.data.length.toString(8).padStart(11, '0'), 124, 'ascii');
+  header.write(args.type, 156, 'ascii');
 
-  const padded = Buffer.alloc(ceil(data.length / blockSize) * blockSize);
+  const padded = Buffer.alloc(ceil(args.data.length / blockSize) * blockSize);
 
-  data.copy(padded);
+  args.data.copy(padded);
 
   return concat([header, padded]);
 };
 
-const certEntry = makeEntry({data: file, name: 'tls.cert', type: '0'});
+const certEntry = makeEntry({data: file, path: 'tls.cert', type: '0'});
 const endMarker = Buffer.alloc(blockSize * 2);
 
 const tests = [
@@ -35,7 +35,7 @@ const tests = [
   {
     args: {
       tar: concat([
-        makeEntry({data: Buffer.alloc(0), name: 'empty', type: '0'}),
+        makeEntry({data: Buffer.alloc(0), path: 'empty', type: '0'}),
         endMarker,
       ]),
     },
@@ -45,7 +45,7 @@ const tests = [
   {
     args: {
       tar: concat([
-        makeEntry({data: Buffer.alloc(600, 1), name: 'pax', type: 'x'}),
+        makeEntry({data: Buffer.alloc(600, 1), path: 'pax', type: 'x'}),
         certEntry,
         endMarker,
       ]),

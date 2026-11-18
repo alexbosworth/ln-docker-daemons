@@ -12,12 +12,12 @@ const repeat = (method, count) => [...Array(count)].map(() => method);
 const tries = 10000;
 
 // Wait for the channel to open, then describe the channel
-const wait = async ({args, lnd}) => {
+const wait = async args => {
   const res = await method({
-    lnd,
+    lnd: args.lnd,
     id: channel.transaction_id,
     vout: channel.transaction_vout,
-    ...args,
+    ...args.args,
   });
 
   return {

@@ -16,14 +16,15 @@ const pause = () => new Promise(resolve => realSetTimeout(resolve, pauseMs));
   @returns via Promise
   <Call Result Object>
 */
-module.exports = async ({context, run}) => {
+module.exports = async args => {
   const clock = {now: 0, timers: new Set()};
+  const startedAt = performance.now();
   let isDone = false;
 
   // Fake timeouts for the rest of the test, so waiting retries never run
-  context.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
+  args.context.mock.method(globalThis, 'setTimeout', (fn, ms, ...params) => {
     const timer = {
-      fire: () => fn(...args),
+      fire: () => fn(...params),
       hasRef: () => true,
       ref: () => timer,
       refresh: () => {
@@ -39,14 +40,17 @@ module.exports = async ({context, run}) => {
     return timer.refresh();
   });
 
-  context.mock.method(globalThis, 'clearTimeout', timer => {
+  // The monotonic clock moves with the fake clock
+  args.context.mock.method(performance, 'now', () => startedAt + clock.now);
+
+  args.context.mock.method(globalThis, 'clearTimeout', timer => {
     clock.timers.delete(timer);
 
     // A timeout from before the clock was faked is cleared for real
     return realClearTimeout(timer);
   });
 
-  const call = run();
+  const call = args.run();
 
   // Note when the call is over, however it ends
   Promise.allSettled([call]).then(() => isDone = true);

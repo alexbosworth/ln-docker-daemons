@@ -24,11 +24,11 @@ const running = containers => containers.filter(n => !n.is_removed);
 delete process.env.DOCKER_LND_VERSION;
 
 // Spawn Bitcoin Core with LND, use the pair, describe it, then stop it
-const spawn = async ({args, bitcoinds, fake}) => {
-  const res = await method(args);
+const spawn = async args => {
+  const res = await method(args.args);
 
-  const [chain, lightning] = fake.containers;
-  const [bitcoind] = bitcoinds;
+  const [chain, lightning] = args.fake.containers;
+  const [bitcoind] = args.bitcoinds;
 
   // LND logs in to Bitcoin Core with the credentials Bitcoin Core has
   const login = await getBlockchainInfo({
@@ -62,6 +62,7 @@ const spawn = async ({args, bitcoinds, fake}) => {
     chain_blocks: login.blocks,
     chain_peers: bitcoind.peers,
     chain_socket: res.chain_socket,
+    docker_host: res.docker_host,
     last_argument: lightning.Cmd[lightning.Cmd.length - 1],
     ln_socket: res.ln_socket,
     mined_to: bitcoind.addresses,
@@ -71,16 +72,19 @@ const spawn = async ({args, bitcoinds, fake}) => {
 };
 
 // Start a fake Docker that runs a fake bitcoind and a fake LND
-const startDocker = async ({bitcoind, docker}) => {
+const startDocker = async args => {
   const bitcoinds = [];
 
   const fake = await fakeDocker({
     images,
     daemons: {
-      [dockerBitcoindImage]: bitcoindDaemon({...bitcoind, started: bitcoinds}),
+      [dockerBitcoindImage]: bitcoindDaemon({
+        ...args.bitcoind,
+        started: bitcoinds,
+      }),
       [dockerLndImage]: lndDaemon({started: []}),
     },
-    ...docker,
+    ...args.docker,
   });
 
   return {bitcoinds, fake};
@@ -101,6 +105,7 @@ const tests = [
       chain_blocks: 2,
       chain_peers: ['172.17.0.9'],
       chain_socket: '172.17.0.2',
+      docker_host: '172.17.0.3',
       generated: [hashAt(3), hashAt(4)],
       last_argument: '--alias=fake',
       ln_socket: '172.17.0.3:9735',

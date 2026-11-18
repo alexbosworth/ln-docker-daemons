@@ -14,12 +14,12 @@ const {isArray} = Array;
 
   @returns via cbk or Promise
 */
-module.exports = ({dockers}, cbk) => {
+module.exports = (args, cbk) => {
   return new Promise((resolve, reject) => {
     return asyncAuto({
       // Check arguments
       validate: cbk => {
-        if (!isArray(dockers)) {
+        if (!isArray(args.dockers)) {
           return cbk([400, 'ExpectedArrayOfDockersToKill']);
         }
 
@@ -28,7 +28,10 @@ module.exports = ({dockers}, cbk) => {
 
       // Kill the dockers
       kill: ['validate', ({}, cbk) => {
-        return asyncEach(dockers, (docker, cbk) => docker.kill({}, cbk), cbk);
+        return asyncEach(args.dockers, (docker, cbk) => {
+          return docker.kill({}, cbk);
+        },
+        cbk);
       }],
     },
     returnResult({reject, resolve}, cbk));
