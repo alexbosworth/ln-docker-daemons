@@ -17,6 +17,7 @@ const clusterAddress = '2N8hwP1WmJrFF5QWABn38y63uYLhnJYJYTF';
 const {firstPickedPort} = fakeDocker;
 const images = [dockerBitcoindImage, dockerLndImage];
 const isOpener = lnd => lnd.calls.includes('openChannel');
+const mined = chains => chains.flatMap(n => n.addresses.slice(1)).length;
 const neverStarting = [...Array(25)].map(() => dockerBitcoindImage);
 const running = containers => containers.filter(n => !n.is_removed);
 
@@ -29,6 +30,7 @@ const spawn = async args => {
 
   const ids = cluster.nodes.map(node => node.id);
   const live = running(args.fake.containers).length;
+  const openers = args.lnds.filter(isOpener).map(n => n.public_key);
 
   await cluster.kill({});
 
@@ -37,7 +39,8 @@ const spawn = async args => {
     channels: cluster.channels,
     created: args.fake.containers.length,
     ids: [...ids].sort(),
-    openers: args.lnds.filter(isOpener).map(n => ids.indexOf(n.public_key)),
+    mined: mined(args.bitcoinds),
+    openers: openers.map(n => ids.indexOf(n)).sort(),
     peers: args.bitcoinds.flatMap(n => n.peers).length,
   };
 };
@@ -103,6 +106,33 @@ const tests = [
       created: 2,
       ids: [nodeKey(1)],
       live: 2,
+      mined: 1,
+      openers: [],
+      peers: 0,
+    },
+  },
+  {
+    args: {size: null},
+    description: 'A single node is started when the size is null',
+    expected: {
+      channels: [],
+      created: 2,
+      ids: [nodeKey(1)],
+      live: 2,
+      mined: 1,
+      openers: [],
+      peers: 0,
+    },
+  },
+  {
+    args: {capacity: 1e6},
+    description: 'A single node has no partner to open a channel to',
+    expected: {
+      channels: [],
+      created: 2,
+      ids: [nodeKey(1)],
+      live: 2,
+      mined: 1,
       openers: [],
       peers: 0,
     },
@@ -115,8 +145,22 @@ const tests = [
       created: 4,
       ids: [nodeKey(1), nodeKey(2)],
       live: 4,
+      mined: 2 + 1 + 100 + 6,
       openers: [0],
       peers: 1,
+    },
+  },
+  {
+    args: {capacity: 1e6, size: 3},
+    description: 'Funds are matured once and channels open together',
+    expected: {
+      channels: [{...channel, from: 0, to: 1}, {...channel, from: 1, to: 2}],
+      created: 6,
+      ids: [nodeKey(1), nodeKey(2), nodeKey(3)],
+      live: 6,
+      mined: 3 + 2 + 100 + 6,
+      openers: [0, 1],
+      peers: 3,
     },
   },
   {
@@ -128,6 +172,7 @@ const tests = [
       created: 7,
       ids: [nodeKey(2), nodeKey(3)],
       live: 4,
+      mined: 4,
       openers: [],
       peers: 1,
     },
@@ -141,6 +186,21 @@ const tests = [
     args: {capacity: 1.5},
     description: 'A channel capacity is expected to be a whole number',
     error: [400, 'ExpectedPositiveClusterChannelCapacity'],
+  },
+  {
+    args: {size: 0},
+    description: 'A cluster size is expected not to be zero',
+    error: [400, 'ExpectedPositiveClusterSize'],
+  },
+  {
+    args: {size: -1},
+    description: 'A cluster size is expected not to be negative',
+    error: [400, 'ExpectedPositiveClusterSize'],
+  },
+  {
+    args: {size: 1.5},
+    description: 'A cluster size is expected to be a whole number',
+    error: [400, 'ExpectedPositiveClusterSize'],
   },
   {
     args: {},

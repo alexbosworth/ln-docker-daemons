@@ -1,8 +1,11 @@
 const {deepEqual} = require('node:assert').strict;
 const {rejects} = require('node:assert').strict;
 const test = require('node:test');
+const {gzipSync} = require('node:zlib');
 
 const fakeDocker = require('./fake_docker');
+const firstFileInTar = require('./../../docker/first_file_in_tar');
+const makeTar = require('./../../docker/make_tar');
 const method = require('./../../docker/spawn_docker_image');
 
 const binding = port => [{HostIp: '127.0.0.1', HostPort: port}];
@@ -12,6 +15,7 @@ const longPath = `/${'a'.repeat(101)}`;
 const longUnicodePath = `/${'é'.repeat(51)}`;
 const path = '/data/file';
 const running = containers => containers.filter(n => !n.is_removed);
+const tar = makeTar({files: [{data: file, path: 'restored'}]}).tar;
 
 // The create request made for a spawn with an exposed port
 const created = {
@@ -51,12 +55,14 @@ const makeArgs = overrides => ({
 
 // What a started image with a published and an exposed port looks like
 const makeExpected = overrides => ({
+  archived: file,
   copied: {},
   created,
   file,
   host: '172.17.0.2',
   images: [image],
   ports: {'1234/tcp': 1234, '5678/tcp': 45678},
+  stopped: null,
   ...overrides,
 });
 
@@ -67,10 +73,15 @@ const spawn = async args => {
   const [container] = args.fake.containers;
   const {file} = await res.getFile({path});
 
+  const archive = await res.getArchive({path});
+  const stopped = await res.stop({}).then(() => null, err => err[1]);
+
   await res.kill({});
 
   return {
     file,
+    stopped,
+    archived: firstFileInTar({tar: archive.tar}).file,
     copied: container.files || {},
     created: {
       Cmd: container.Cmd,
@@ -129,6 +140,33 @@ const tests = [
     expected: makeExpected({copied: {'/data/café': file}}),
   },
   {
+    args: makeArgs({
+      ...exposing,
+      archives: [{tar, path: '/data'}, {path: '/zip', tar: gzipSync(tar)}],
+      is_kept: true,
+      network: 'network',
+    }),
+    description: 'A kept container on a network gets archives extracted',
+    docker: {daemons: {[image]: daemon}, images: [image]},
+    expected: makeExpected({
+      copied: {'/data/restored': file, '/zip/restored': file},
+      created: {
+        ...created,
+        HostConfig: {
+          ...created.HostConfig,
+          AutoRemove: false,
+          NetworkMode: 'network',
+        },
+      },
+    }),
+  },
+  {
+    args: makeArgs(exposing),
+    description: 'A failure to stop the container is returned',
+    docker: {daemons: {[image]: daemon}, fail: {stops: 1}, images: [image]},
+    expected: makeExpected({stopped: 'UnexpectedErrorStoppingDocker'}),
+  },
+  {
     args: makeArgs({}),
     description: 'Docker that is not running is an error',
     docker: {is_offline: true},
@@ -181,6 +219,24 @@ const tests = [
     description: 'A container that files cannot be copied into is removed',
     docker: {fail: {copy: true}, images: [image]},
     error: [503, 'UnexpectedErrorCopyingFilesToDockerContainer'],
+  },
+  {
+    args: makeArgs({archives: [{tar, path: '/data'}]}),
+    description: 'A container archives cannot be extracted into is removed',
+    docker: {fail: {copy: true}, images: [image]},
+    error: [503, 'UnexpectedErrorExtractingArchiveToDockerContainer'],
+  },
+  {
+    args: makeArgs({archives: {tar, path: '/data'}}),
+    description: 'Archives are expected to be a list',
+    docker: {},
+    error: [400, 'ExpectedArrayOfArchivesToSpawnDockerImage'],
+  },
+  {
+    args: makeArgs({archives: [{path: '/data', tar: 'tar'}]}),
+    description: 'Archives are expected to have a tar archive',
+    docker: {},
+    error: [400, 'ExpectedArchiveTarAndPathToSpawnDockerImage'],
   },
   {
     args: makeArgs({arguments: undefined}),

@@ -1,10 +1,14 @@
 const {createServer} = require('node:http');
+const {gunzipSync} = require('node:zlib');
+const {setTimeout: delay} = require('node:timers/promises');
 
 const blockSize = 512;
 const {ceil} = Math;
 const checksumOffset = 148;
 const {concat} = Buffer;
 const firstPickedPort = 32768;
+const isGzip = n => n[0] === 0x1f && n[1] === 0x8b;
+const labelOf = url => JSON.parse(url.searchParams.get('filters')).label[0];
 const {fromEntries} = Object;
 const {keys} = Object;
 const parseOctal = n => parseInt(n.replace(/\0.*$/, '').trim(), 8);
@@ -18,6 +22,13 @@ const makeTar = args => {
   header.write(args.path, 0, 'ascii');
   header.write(args.data.length.toString(8).padStart(11, '0'), 124, 'ascii');
   header.write('0', 156, 'ascii');
+
+  // The checksum is summed with spaces in place of the checksum
+  header.fill(' ', checksumOffset, 156);
+
+  const checksum = header.reduce((sum, byte) => sum + byte, 0);
+
+  header.write(`${checksum.toString(8).padStart(6, '0')}\0`, checksumOffset);
 
   args.data.copy(padded);
 
@@ -58,16 +69,22 @@ const noDaemon = () => ({files: {}, kill: () => {}, ports: {}});
 /** Start a fake Docker Engine API and point DOCKER_HOST at it
 
   {
+    [create_delay_ms]: <Wait Before Creating a Container Milliseconds Number>
     [daemons]: {
-      <Image Name String>: ({cmd}) => <Started Daemon Promise>
+      <Image Name String>: ({cmd, files}) => <Started Daemon Promise>
     }
     [fail]: {
+      [archives]: [<Fail Getting Archives of Path String>]
       [copy]: <Fail Copying Files Into Containers Bool>
       [creates]: [<Fail Creating a Container of Image Name String>]
       [image]: <Fail Checking For Images Bool>
       [inspect]: <Fail Inspecting Containers Bool>
+      [lists]: <Fail Listing 'containers' or 'networks' String>
+      [networks]: <Fail Creating 'create' or Removing 'remove' String>
+      [removes]: <Fail Removing Containers 'conflict' or 'error' String>
       [pull]: <Fail Pulling 'request' or 'stream' String>
       [starts]: <Fail Starting Containers Count Number>
+      [stops]: <Fail Stopping Containers Count Number>
     }
     [images]: [<Already Pulled Image Name String>]
     [is_offline]: <Docker Is Not Running Bool>
@@ -86,6 +103,7 @@ const noDaemon = () => ({files: {}, kill: () => {}, ports: {}});
       }
       id: <Container Id String>
       [is_forced]: <Container Was Force Removed Bool>
+      [is_killed]: <Container Was Killed Without a Clean Exit Bool>
       [is_removed]: <Container Was Removed Bool>
       [is_started]: <Container Was Started Bool>
       [is_stopped]: <Container Was Stopped Bool>
@@ -93,19 +111,30 @@ const noDaemon = () => ({files: {}, kill: () => {}, ports: {}});
         <Container Port String>: <Published Host Port Number>
       }
     }]
+    fail: <Failures, Which Can Be Changed While Running, Object>
     images: [<Pulled Image Name String>]
     kill: () => <Stop Docker and Daemons Promise>
+    networks: [{
+      Id: <Network Id String>
+      [is_removed]: <Network Was Removed Bool>
+      Labels: <Labels Object>
+      Name: <Network Name String>
+    }]
+    requests: [<Received Request Method and Path String>]
   }
 */
 module.exports = async args => {
   const containers = [];
   const daemons = {...args.daemons};
+  const networks = [];
   const fail = {...args.fail};
+  const requests = [];
 
   const creates = [...(fail.creates || [])];
   let picked = 0;
   const pulled = [...(args.images || [])];
   let starts = fail.starts || 0;
+  let stops = fail.stops || 0;
 
   const find = id => containers.find(n => n.id === id);
 
@@ -114,7 +143,10 @@ module.exports = async args => {
     const bindings = container.HostConfig.PortBindings;
     const startDaemon = daemons[container.Image] || noDaemon;
 
-    const daemon = await startDaemon({cmd: container.Cmd});
+    const daemon = await startDaemon({
+      cmd: container.Cmd,
+      files: container.files || {},
+    });
 
     const published = keys(bindings).map(port => {
       const requested = Number(bindings[port][0].HostPort);
@@ -154,7 +186,9 @@ module.exports = async args => {
       Id: container.id,
       NetworkSettings: {
         Networks: args.network === 'none' ? undefined : {
-          bridge: {IPAddress: container.ip},
+          [container.HostConfig.NetworkMode || 'bridge']: {
+            IPAddress: container.ip,
+          },
         },
         Ports: args.network === 'unpublished' ? null : ports,
       },
@@ -199,7 +233,24 @@ module.exports = async args => {
       return res.end(`${stringify({status: 'Downloaded newer image'})}\n`);
     }],
 
-    [/^POST \/containers\/create$/, ({body, reply}) => {
+    [/^GET \/containers\/json$/, ({reply, url}) => {
+      const [key, value] = labelOf(url).split('=');
+
+      if (fail.lists === 'containers') {
+        return reply(500, {message: 'Docker failed to list the containers'});
+      }
+
+      const listed = containers.filter(n => !n.is_removed).filter(n => {
+        return n.Labels[key] === value;
+      });
+
+      return reply(200, listed.map(n => ({Id: n.id})));
+    }],
+
+    [/^POST \/containers\/create$/, async ({body, reply}) => {
+      // A slow Docker takes a while to answer a request to create
+      await delay(args.create_delay_ms || 0);
+
       const created = JSON.parse(body);
       const failing = creates.indexOf(created.Image);
 
@@ -238,13 +289,33 @@ module.exports = async args => {
     }],
 
     [/^POST \/containers\/(\w+)\/stop$/, ({match, reply}) => {
+      if (!!stops) {
+        stops -= 1;
+
+        return reply(500, {message: 'Docker failed to stop the container'});
+      }
+
       find(match[1]).is_stopped = true;
+
+      return reply(204);
+    }],
+
+    [/^POST \/containers\/(\w+)\/kill$/, ({match, reply}) => {
+      find(match[1]).is_killed = true;
 
       return reply(204);
     }],
 
     [/^DELETE \/containers\/(\w+)$/, ({match, reply, url}) => {
       const container = find(match[1]);
+
+      if (fail.removes === 'conflict') {
+        return reply(409, {message: 'removal is already in progress'});
+      }
+
+      if (fail.removes === 'error') {
+        return reply(500, {message: 'Docker failed to remove the container'});
+      }
 
       container.is_forced = url.searchParams.get('force') === 'true';
       container.is_removed = true;
@@ -260,7 +331,7 @@ module.exports = async args => {
         return reply(500, {message: 'Docker failed to copy the files'});
       }
 
-      const files = filesInTar(raw);
+      const files = filesInTar(isGzip(raw) ? gunzipSync(raw) : raw);
 
       if (!files) {
         return reply(400, {message: 'archive/tar: invalid tar header'});
@@ -279,6 +350,10 @@ module.exports = async args => {
     [/^GET \/containers\/(\w+)\/archive$/, ({match, res, reply, url}) => {
       const path = url.searchParams.get('path');
 
+      if ((fail.archives || []).includes(path)) {
+        return reply(500, {message: 'Docker failed to get the archive'});
+      }
+
       const data = find(match[1]).daemon.files[path];
 
       if (!data) {
@@ -288,6 +363,50 @@ module.exports = async args => {
       res.writeHead(200, {'Content-Type': 'application/x-tar'});
 
       return res.end(makeTar({data, path: path.split('/').pop()}));
+    }],
+
+    [/^POST \/networks\/create$/, ({body, reply}) => {
+      if (fail.networks === 'create') {
+        return reply(500, {message: 'Docker failed to create the network'});
+      }
+
+      const Id = (networks.length + 1).toString(16).padStart(64, 'a');
+
+      const created = JSON.parse(body);
+
+      networks.push({Id, Labels: created.Labels, Name: created.Name});
+
+      return reply(201, {Id, Warning: ''});
+    }],
+
+    [/^GET \/networks$/, ({reply, url}) => {
+      const [key, value] = labelOf(url).split('=');
+
+      if (fail.lists === 'networks') {
+        return reply(500, {message: 'Docker failed to list the networks'});
+      }
+
+      const listed = networks.filter(n => !n.is_removed).filter(n => {
+        return n.Labels[key] === value;
+      });
+
+      return reply(200, listed.map(n => ({Id: n.Id})));
+    }],
+
+    [/^DELETE \/networks\/(\w+)$/, ({match, reply}) => {
+      const network = networks.find(n => n.Id === match[1]);
+
+      if (fail.networks === 'remove') {
+        return reply(500, {message: 'Docker failed to remove the network'});
+      }
+
+      if (!network || !!network.is_removed) {
+        return reply(404, {message: `network ${match[1]} not found`});
+      }
+
+      network.is_removed = true;
+
+      return reply(204);
     }],
 
     [/^/, ({reply}) => reply(404, {message: 'page not found'})],
@@ -302,6 +421,8 @@ module.exports = async args => {
       const url = new URL(req.url, 'http://docker');
 
       const request = `${req.method} ${url.pathname}`;
+
+      requests.push(request);
 
       const [pattern, respond] = routes.find(([n]) => n.test(request));
 
@@ -335,6 +456,9 @@ module.exports = async args => {
 
   return {
     containers,
+    fail,
+    networks,
+    requests,
     images: pulled,
     kill: async () => {
       server.closeAllConnections();

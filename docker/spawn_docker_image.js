@@ -1,16 +1,22 @@
 const asyncAuto = require('async/auto');
+const asyncEachSeries = require('async/eachSeries');
 const asyncify = require('async/asyncify');
 const asyncRetry = require('async/retry');
 const Dockerode = require('dockerode');
 const {returnResult} = require('asyncjs-util');
 
+const getArchive = require('./get_archive');
 const getFile = require('./get_file');
 const killDocker = require('./kill_docker');
 const makeTar = require('./make_tar');
+const runLabels = require('./run_labels');
+const stopDocker = require('./stop_docker');
 
 const copyPath = '/';
 const {isArray} = Array;
-const isFile = n => !!n && Buffer.isBuffer(n.data) && isString(n.path);
+const isArchive = n => !!n && isBuffer(n.tar) && isString(n.path);
+const {isBuffer} = Buffer;
+const isFile = n => !!n && isBuffer(n.data) && isString(n.path);
 const isString = n => typeof n === 'string';
 const {keys} =  Object;
 const localhostIp = '127.0.0.1';
@@ -21,6 +27,10 @@ const stopAfterRuntimeSeconds = 60;
   An undefined external port is published on a free port that Docker picks
 
   {
+    [archives]: [{
+      path: <Extract Into Directory in Container String>
+      tar: <Tar Archive, Optionally Gzipped, Buffer Object>
+    }]
     arguments: [<Command Arguments String>]
     [expose]: [<Expose Port String>]
     [files]: [{
@@ -28,6 +38,8 @@ const stopAfterRuntimeSeconds = 60;
       path: <Absolute Path in Container String>
     }]
     image: <Image Name String>
+    [is_kept]: <Keep Container After It Stops Bool>
+    [network]: <Docker Network Name String>
     ports: {
       <Internal Port String>: <External Port Number>
     }
@@ -35,12 +47,14 @@ const stopAfterRuntimeSeconds = 60;
 
   @returns via cbk or Promise
   {
+    getArchive: ({path}, [cbk]) => <Get Path Tar Archive Promise>
     getFile: <Get File Function>
     host: <Container Network Address String>
     kill: <Kill Daemon Function>
     ports: {
       <Internal Port String>: <External Port Number>
     }
+    stop: ({}, [cbk]) => <Stop Container Gracefully Promise>
   }
 */
 module.exports = (args, cbk) => {
@@ -48,6 +62,14 @@ module.exports = (args, cbk) => {
     return asyncAuto({
       // Check arguments
       validate: cbk => {
+        if (!!args.archives && !isArray(args.archives)) {
+          return cbk([400, 'ExpectedArrayOfArchivesToSpawnDockerImage']);
+        }
+
+        if (!!args.archives && args.archives.some(n => !isArchive(n))) {
+          return cbk([400, 'ExpectedArchiveTarAndPathToSpawnDockerImage']);
+        }
+
         if (!isArray(args.arguments)) {
           return cbk([400, 'ExpectedArgumentsListToSpawnDockerImage']);
         }
@@ -122,7 +144,7 @@ module.exports = (args, cbk) => {
 
       // Create the container after archiving, so a throw leaves no container
       container: ['archive', 'docker', 'pull', ({docker}, cbk) => {
-        return docker.createContainer({
+        const options = {
           Cmd: args.arguments,
           ExposedPorts: (args.expose || []).reduce((sum, port) => {
             sum[port.toString()] = {};
@@ -131,7 +153,8 @@ module.exports = (args, cbk) => {
           },
           {}),
           HostConfig: {
-            AutoRemove: true,
+            AutoRemove: !args.is_kept,
+            NetworkMode: args.network,
             PortBindings: keys(args.ports).reduce((sum, port) => {
               const hostPort = args.ports[port];
 
@@ -147,9 +170,11 @@ module.exports = (args, cbk) => {
             {}),
           },
           Image: args.image,
+          Labels: runLabels({}).labels,
           StopTimeout: stopAfterRuntimeSeconds,
-        },
-        (err, container) => {
+        };
+
+        return docker.createContainer(options, (err, container) => {
           if (!!err) {
             return cbk([503, 'UnexpectedErrorCreatingDockerContainer', {err}]);
           }
@@ -190,8 +215,28 @@ module.exports = (args, cbk) => {
         });
       }],
 
+      // Extract archives into the container before it starts
+      extract: ['container', 'copy', ({container}, cbk) => {
+        return asyncEachSeries(args.archives || [], (archive, cbk) => {
+          return container.putArchive(archive.tar, {path: archive.path}, cbk);
+        },
+        err => {
+          // Exit early when the archives were extracted
+          if (!err) {
+            return cbk();
+          }
+
+          // Remove the container so a failed copy does not leave it behind
+          return container.remove({force: true}, () => cbk([
+            503,
+            'UnexpectedErrorExtractingArchiveToDockerContainer',
+            {err},
+          ]));
+        });
+      }],
+
       // Start the image
-      start: ['container', 'copy', ({container}, cbk) => {
+      start: ['container', 'extract', ({container}, cbk) => {
         return asyncRetry({}, cbk => {
           return container.start(err => {
             if (!!err) {
@@ -225,9 +270,9 @@ module.exports = (args, cbk) => {
 
           const network = res.NetworkSettings;
           const published = network.Ports || {};
-          const {bridge} = network.Networks || {};
+          const attached = (network.Networks || {})[args.network || 'bridge'];
 
-          const host = network.IPAddress || (!!bridge && bridge.IPAddress);
+          const host = network.IPAddress || (!!attached && attached.IPAddress);
 
           // Exit early when the container has no network address
           if (!host) {
@@ -238,10 +283,17 @@ module.exports = (args, cbk) => {
 
           return cbk(null, {
             host,
+            getArchive: (args, cbk) => {
+              return getArchive({container, path: args.path}, cbk);
+            },
             getFile: (args, cbk) => {
               return getFile({container, path: args.path}, cbk);
             },
-            kill: ({}, cbk) => killDocker({container}, cbk),
+            kill: (args, cbk) => killDocker({
+              container,
+              is_immediate: args.is_immediate,
+            },
+            cbk),
             ports: keys(args.ports).reduce((sum, port) => {
               const [binding] = published[port] || [];
 
@@ -250,6 +302,7 @@ module.exports = (args, cbk) => {
               return sum;
             },
             {}),
+            stop: ({}, cbk) => stopDocker({container}, cbk),
           });
         });
       }],

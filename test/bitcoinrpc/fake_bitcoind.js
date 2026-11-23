@@ -31,6 +31,7 @@ const isAuthorized = args => {
     [generate]: <First Generate Call Behavior String>
     [is_failing_info]: <Fail Chain Info Calls After the First Bool>
     [is_refusing_peers]: <Fail Requests to Add a Peer Bool>
+    [is_refusing_wallets]: <Fail Requests to Create a Wallet Bool>
     [is_unsynced]: <Peers Are Ahead of the Chain Bool>
     [port]: <Listen Port Number>
     [unadvertised_calls]: <Show Peer Heights as -1 For This Many Calls Number>
@@ -53,13 +54,15 @@ const isAuthorized = args => {
     kill: <Stop Server Function> () => {}
     peers: [<Added Peer Socket String>]
     port: <Listen Port Number>
+    wallets: [<Created Wallet Name String>]
   }
 */
 module.exports = args => {
   const addresses = [...args.addresses];
   const calls = [];
   const peers = [];
-  const started = {addresses, calls, peers};
+  const wallets = [];
+  const started = {addresses, calls, peers, wallets};
 
   // Mine blocks onto the chain and return their hashes
   const mine = ([count, address]) => [...Array(count)].map(() => {
@@ -79,6 +82,15 @@ module.exports = args => {
       peers.push(params[0]);
 
       return {result: null};
+
+    case 'createwallet':
+      if (!!args.is_refusing_wallets) {
+        return {error: {code: -4, message: 'Cannot create the wallet'}};
+      }
+
+      wallets.push(params[0]);
+
+      return {result: {name: params[0]}};
 
     case 'getaddednodeinfo': {
       const [node] = params;

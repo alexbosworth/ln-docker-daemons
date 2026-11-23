@@ -7,8 +7,11 @@ test('The package exports its methods', () => {
   const exported = Object.keys(lnDockerDaemons);
 
   deepEqual(exported, [
+    'cleanUpLightningClusters',
+    'prepareLightningClusters',
     'setupChannel',
     'spawnBitcoindDocker',
+    'spawnEclairDocker',
     'spawnLightningCluster',
     'spawnLightningDocker',
     'spawnLndDocker',

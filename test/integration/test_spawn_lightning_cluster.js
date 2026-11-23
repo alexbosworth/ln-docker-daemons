@@ -1,7 +1,11 @@
 const {deepEqual} = require('node:assert').strict;
 const test = require('node:test');
 
+const asyncRetry = require('async/retry');
+const {createInvoice} = require('lightning');
 const {getChannels} = require('lightning');
+const {getHeight} = require('lightning');
+const {pay} = require('lightning');
 
 const {spawnLightningCluster} = require('./../../');
 
@@ -31,6 +35,26 @@ test('Spawn Lightning cluster with channels', async () => {
     const [carolChannel] = (await getChannels({lnd: carol.lnd})).channels;
 
     deepEqual(carolChannel.partner_public_key, bob.id);
+
+    // A payment goes across the line of channels
+    const {request} = await createInvoice({lnd: carol.lnd, tokens: 100});
+
+    deepEqual((await pay({request, lnd: alice.lnd})).hops.length, 2);
+
+    // The other nodes keep working after one node is stopped
+    await alice.kill({});
+
+    const height = (await getHeight({lnd: bob.lnd})).current_block_height;
+
+    await bob.generate({count: 1});
+
+    await asyncRetry({interval: 50, times: 200}, async () => {
+      const {current_block_height} = await getHeight({lnd: carol.lnd});
+
+      if (current_block_height !== height + 1) {
+        throw new Error('ExpectedNewBlock');
+      }
+    });
   } finally {
     await kill({});
   }

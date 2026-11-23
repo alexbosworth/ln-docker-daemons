@@ -47,7 +47,7 @@ const readMessage = body => {
 // been told to go away, so the call is started in an asyncify step
 const startCall = args => {
   const chunks = [];
-  const outcome = {};
+  const outcome = Promise.withResolvers();
 
   const req = args.session.request({
     ':method': 'POST',
@@ -65,9 +65,7 @@ const startCall = args => {
 
     req.removeListener('close', failed);
 
-    outcome.result = [err, res];
-
-    return !!outcome.cbk && outcome.cbk(err, res);
+    return outcome.resolve([err, res]);
   };
 
   // A request that closes without a gRPC status is a failure
@@ -117,17 +115,8 @@ const startCall = args => {
   req.end(args.request);
 
   return {
-    // Wait for the outcome of the call, which may already be known
-    wait: cbk => {
-      // Exit early when the call is already finished
-      if (!!outcome.result) {
-        return cbk(...outcome.result);
-      }
-
-      outcome.cbk = cbk;
-
-      return;
-    },
+    // Wait for the outcome, calling back outside the promise so throws escape
+    wait: cbk => outcome.promise.then(res => process.nextTick(cbk, ...res)),
   };
 };
 
@@ -287,7 +276,7 @@ module.exports = (args, cbk) => {
       }],
     },
     (err, res) => {
-      const {fallbackSession, healthSession} = res || {};
+      const {fallbackSession, healthSession} = res;
 
       const sessions = [healthSession, fallbackSession];
 

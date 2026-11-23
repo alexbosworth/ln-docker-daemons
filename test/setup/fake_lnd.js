@@ -1,11 +1,20 @@
 const {EventEmitter} = require('node:events');
 
+const address = 'bcrt1qfake';
 const chanId = '111050674470912';
+const feature = {is_known: true, is_required: false};
+const fundingTx = [
+  '02000000',
+  `01${'00'.repeat(36)}00ffffffff`,
+  `01${'00'.repeat(8)}0100`,
+  '00000000',
+].join('');
 const next = (list, n) => list[Math.min(n, list.length - 1)];
 const partner = `02${'aa'.repeat(32)}`;
 const self = `03${'bb'.repeat(32)}`;
 const transactionId = `${'ab'.repeat(31)}cd`;
 const unavailable = {details: 'Unavailable'};
+const unspentTxId = Buffer.alloc(32).toString('hex');
 
 // A routing policy as getChanInfo describes it
 const policy = {
@@ -62,9 +71,14 @@ const sibling = {
 /** Make an LND API that answers the calls made to set up a channel
 
   {
+    [announced]: [<Node Announcement Is Known Bool> or <Fail Request Null>]
+    [connects]: [<Peer Is Connected Bool> or <Fail Request Null>]
     listed: [<Channel Is Listed Bool> or <Fail Request Null>]
+    [opens]: [<Channel Opens Bool> or <Fail Request Null>]
     pending: [<Channel Is Pending Bool> or <Fail Request Null>]
     policies: [<Both Channel Policies Are Known Bool> or <Fail Request Null>]
+    [transactions]: [<Transaction Is Known Bool> or <Fail Request Null>]
+    [utxos]: [<Funds Are Confirmed Bool> or <Fail Request Null>]
   }
 
   @returns
@@ -90,9 +104,13 @@ module.exports = args => {
 
   const lnd = {
     default: {
-      // The partner is always already connected
+      // The partner is already connected, unless the request fails
       connectPeer: (request, cbk) => {
-        record('connectPeer', request);
+        const connects = args.connects || [true];
+
+        if (next(connects, record('connectPeer', request)) === null) {
+          return cbk(unavailable);
+        }
 
         return cbk({message: 'already connected to peer'});
       },
@@ -116,6 +134,31 @@ module.exports = args => {
         });
       },
 
+      // Describe a node, with its features once its announcement is known
+      getNodeInfo: (request, cbk) => {
+        const announced = args.announced || [true];
+
+        const isKnown = next(announced, record('getNodeInfo', request));
+
+        if (isKnown === null) {
+          return cbk(unavailable);
+        }
+
+        return cbk(null, {
+          channels: [],
+          node: {
+            addresses: [],
+            alias: String(),
+            color: '#000000',
+            features: !isKnown ? {} : {9: feature},
+            last_update: 1,
+            pub_key: request.pub_key,
+          },
+          num_channels: 1,
+          total_capacity: '1000000',
+        });
+      },
+
       // List the channel once it is open, next to its sibling
       listChannels: (request, cbk) => {
         const isListed = next(args.listed, record('listChannels', request));
@@ -129,11 +172,45 @@ module.exports = args => {
         return cbk(null, {channels});
       },
 
-      // Start opening the channel and report it as pending
+      // List the confirmed coinbase output once there are funds
+      listUnspent: (request, cbk) => {
+        const utxos = args.utxos || [true];
+
+        const isFunded = next(utxos, record('listUnspent', request));
+
+        if (isFunded === null) {
+          return cbk(unavailable);
+        }
+
+        return cbk(null, {
+          utxos: !isFunded ? [] : [{
+            address,
+            address_type: 'WITNESS_PUBKEY_HASH',
+            amount_sat: '5000000000',
+            confirmations: '1',
+            outpoint: {output_index: 0, txid_str: unspentTxId},
+            pk_script: '00',
+          }],
+        });
+      },
+
+      // Make an address to receive funds
+      newAddress: (request, cbk) => {
+        record('newAddress', request);
+
+        return cbk(null, {address});
+      },
+
+      // Start opening the channel and report it as pending, or fail
       openChannel: request => {
         const opening = Object.assign(new EventEmitter(), {cancel: () => {}});
+        const opens = args.opens || [true];
 
-        record('openChannel', request);
+        if (next(opens, record('openChannel', request)) === null) {
+          process.nextTick(() => opening.emit('status', unavailable));
+
+          return opening;
+        }
 
         process.nextTick(() => opening.emit('data', {
           chan_pending: {
@@ -165,8 +242,45 @@ module.exports = args => {
     },
   };
 
+  lnd.wallet = {
+    // Describe the funding transaction, or fail the request
+    getTransaction: (request, cbk) => {
+      const transactions = args.transactions || [true];
+
+      if (next(transactions, record('getTransaction', request)) === null) {
+        return cbk(unavailable);
+      }
+
+      return cbk(null, {
+        amount: '-1000000',
+        block_hash: String(),
+        block_height: 0,
+        dest_addresses: [address],
+        label: String(),
+        num_confirmations: 0,
+        previous_outpoints: [],
+        raw_tx_hex: fundingTx,
+        time_stamp: '1',
+        total_fees: '1000',
+        tx_hash: request.txid,
+      });
+    },
+
+    // The wallet kit lists unspent outputs the same way
+    listUnspent: lnd.default.listUnspent,
+
+    // Send a transaction to the chain
+    publishTransaction: (request, cbk) => {
+      record('publishTransaction', request);
+
+      return cbk(null, {publish_error: String()});
+    },
+  };
+
   return {lnd, requests};
 };
+
+module.exports.address = address;
 
 module.exports.channel = {
   id: '101x1x0',

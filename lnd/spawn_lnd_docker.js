@@ -6,10 +6,12 @@ const {getWalletInfo} = require('lightning/lnd_methods');
 const {returnResult} = require('asyncjs-util');
 const {unauthenticatedLndGrpc} = require('lightning');
 
-const {dockerLndImage} = require('./constants');
+const lndImage = require('./lnd_image');
 const {spawnDockerImage} = require('./../docker');
 
-const imageName = ver => !!ver ? `lightninglabs/lnd:${ver}` : dockerLndImage;
+const dataDirectory = '/root/.lnd';
+const dataParent = '/root';
+const {from} = Buffer;
 const interval = 100;
 const join = n => n.join('');
 const localSocket = port => `localhost:${port}`; // grpc-js warns on IP names
@@ -19,6 +21,7 @@ const rpcPort = '10009/tcp';
 const times = 500;
 const tlsCertPath = '/root/.lnd/tls.cert';
 const towerPort = '9911/tcp';
+const walletPassword = 'password';
 
 /** Spawn a new Docker image running LND
 
@@ -33,6 +36,9 @@ const towerPort = '9911/tcp';
     [bitcoind_zmq_block_port]: <Bitcoin Core ZMQ Block Port Number>
     [bitcoind_zmq_tx_port]: <Bitcoin Core ZMQ Transaction Port Number>
     [configuration]: [<LND Configuration Argument String>]
+    [data]: <Data Directory With Wallet Tar Archive Buffer Object>
+    [is_kept]: <Keep Container After It Stops Bool>
+    [network]: <Docker Network Name String>
     [p2p_port]: <LND Peer to Peer Listen Port Number>
     [rpc_port]: <LND RPC Port Number>
     [tower_port]: <LND Tower Port Number>
@@ -42,10 +48,13 @@ const towerPort = '9911/tcp';
   @returns via cbk or Promise
   {
     cert: <LND Base64 Serialized TLS Cert Base64 String>
+    get_data: ({}, [cbk]) => <Get Data Directory Tar Archive Promise>
+    host: <LND Docker Network Host String>
     kill: ({}, [cbk]) => <Kill LND Dockers Promise>
     macaroon: <LND Hex Serialized Macaroon String>
     public_key: <LND Public Key Hex String>
     socket: <LND RPC Host:Port Network Address String>
+    stop: ({}, [cbk]) => <Stop Gracefully Promise>
     tower_socket: <LND Tower Socket Host:Port Network Address String>
   }
 */
@@ -89,6 +98,7 @@ module.exports = (args, cbk) => {
           `--bitcoind.rpcpass=${args.bitcoind_rpc_pass}`,
           `--bitcoind.rpcuser=${args.bitcoind_rpc_user}`,
           '--debuglevel=trace',
+          // Peers cannot dial this address, but it gives the node its URI
           `--externalip=127.0.0.1:9735`,
           '--historicalsyncinterval=1s',
           `--listen=0.0.0.0:9735`,
@@ -96,8 +106,9 @@ module.exports = (args, cbk) => {
           `--rpclisten=0.0.0.0:10009`,
           '--trickledelay=1',
           '--unsafe-disconnect',
+          // Peers cannot dial this address, but it gives the tower its URI
           '--watchtower.externalip', `127.0.0.1:9911`,
-          '--watchtower.listen', `127.0.0.1:9911`,
+          '--watchtower.listen', `0.0.0.0:9911`,
         ];
 
         if (!!zmqBlockPort) {
@@ -133,8 +144,11 @@ module.exports = (args, cbk) => {
 
         return spawnDockerImage({
           ports,
+          archives: !args.data ? [] : [{path: dataParent, tar: args.data}],
           arguments: arguments.concat(args.configuration || []),
-          image: imageName(process.env.DOCKER_LND_VERSION),
+          image: lndImage({}).image,
+          is_kept: args.is_kept,
+          network: args.network,
         },
         cbk);
       }],
@@ -159,8 +173,48 @@ module.exports = (args, cbk) => {
         }).lnd;
       })],
 
+      // Unlock the wallet in the data directory
+      unlockWallet: ['unauthenticated', ({unauthenticated}, cbk) => {
+        // Exit early when there is no wallet to unlock
+        if (!args.data) {
+          return cbk();
+        }
+
+        return asyncRetry({interval, times}, cbk => {
+          return unauthenticated.unlocker.unlockWallet({
+            wallet_password: from(walletPassword, 'utf8'),
+          },
+          err => {
+            if (!!err) {
+              return cbk([503, 'UnexpectedErrorUnlockingWallet', {err}]);
+            }
+
+            return cbk();
+          });
+        },
+        cbk);
+      }],
+
+      // Read the macaroon of the unlocked wallet
+      getMacaroon: ['spawnDocker', 'unlockWallet', ({spawnDocker}, cbk) => {
+        // Exit early when there is no wallet to unlock
+        if (!args.data) {
+          return cbk();
+        }
+
+        return asyncRetry({interval, times}, cbk => {
+          return spawnDocker.getFile({path: macaroonPath}, cbk);
+        },
+        cbk);
+      }],
+
       // Create a wallet for the LND
       createWallet: ['unauthenticated', ({unauthenticated}, cbk) => {
+        // Exit early when there is a wallet already
+        if (!!args.data) {
+          return cbk();
+        }
+
         return asyncRetry({interval, times}, cbk => {
           return unauthenticated.unlocker.genSeed({}, (err, res) => {
             if (!!err) {
@@ -171,7 +225,7 @@ module.exports = (args, cbk) => {
 
             unauthenticated.unlocker.initWallet({
               cipher_seed_mnemonic: (args.seed || seed).split(' '),
-              wallet_password: Buffer.from('password', 'utf8'),
+              wallet_password: from(walletPassword, 'utf8'),
             },
             (err, res) => {
               if (!!err) {
@@ -185,16 +239,25 @@ module.exports = (args, cbk) => {
         cbk);
       }],
 
+      // The admin macaroon of the created or unlocked wallet
+      macaroon: [
+        'createWallet',
+        'getMacaroon',
+        ({createWallet, getMacaroon}, cbk) =>
+      {
+        return cbk(null, !args.data ? createWallet : getMacaroon.file);
+      }],
+
       // Connect with the wallet macaroon, which throws for bad details
       authenticated: [
-        'createWallet',
         'getCertificate',
+        'macaroon',
         'spawnDocker',
-        asyncify(({createWallet, getCertificate, spawnDocker}) =>
+        asyncify(({getCertificate, macaroon, spawnDocker}) =>
       {
         return authenticatedLndGrpc({
           cert: getCertificate.file.toString('hex'),
-          macaroon: createWallet.toString('hex'),
+          macaroon: macaroon.toString('hex'),
           socket: localSocket(spawnDocker.ports[rpcPort]),
         }).lnd;
       })],
@@ -209,19 +272,23 @@ module.exports = (args, cbk) => {
 
       // LND fully spawned
       spawned: [
-        'createWallet',
         'getCertificate',
+        'macaroon',
         'spawnDocker',
         'waitForRpc',
-        ({createWallet, getCertificate, spawnDocker, waitForRpc}, cbk) =>
+        ({getCertificate, macaroon, spawnDocker, waitForRpc}, cbk) =>
       {
         return cbk(null, {
           cert: getCertificate.file.toString('base64'),
+          get_data: ({}, cbk) => {
+            return spawnDocker.getArchive({path: dataDirectory}, cbk);
+          },
           host: spawnDocker.host,
           kill: spawnDocker.kill,
-          macaroon: createWallet.toString('hex'),
+          macaroon: macaroon.toString('hex'),
           public_key: waitForRpc.public_key,
           socket: localSocket(spawnDocker.ports[rpcPort]),
+          stop: spawnDocker.stop,
           tower_socket: localSocket(spawnDocker.ports[towerPort]),
         });
       }],

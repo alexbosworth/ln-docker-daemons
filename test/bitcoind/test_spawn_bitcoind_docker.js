@@ -6,6 +6,7 @@ const bitcoindDaemon = require('./../docker/bitcoind_daemon');
 const {dockerBitcoindImage} = require('./../../bitcoind/constants');
 const fakeDocker = require('./../docker/fake_docker');
 const fastForward = require('./../docker/fast_forward');
+const {generateToAddress} = require('./../../bitcoinrpc');
 const {getBlockchainInfo} = require('./../../bitcoinrpc');
 const method = require('./../../bitcoind/spawn_bitcoind_docker');
 
@@ -100,6 +101,29 @@ const tests = [
     },
   },
   {
+    args: {
+      configuration: ['--zmqpubhashblock=tcp://*:28334'],
+      image: 'other/bitcoind:1',
+      is_wallet_enabled: true,
+    },
+    description: 'Another image is started with its wallet and arguments',
+    docker: {
+      daemons: {'other/bitcoind:1': bitcoindDaemon({started: []})},
+      images: ['other/bitcoind:1'],
+    },
+    expected: {
+      bindings: {'18443/tcp': binding('')},
+      blocks: 1,
+      cmd: ['--disablewallet=0']
+        .concat(startArgs({block: 28332, tx: 28333}).slice(1))
+        .concat('--zmqpubhashblock=tcp://*:28334'),
+      host: '172.17.0.2',
+      rpc_user: 'bitcoinrpc',
+      zmq_block_port: 28332,
+      zmq_tx_port: 28333,
+    },
+  },
+  {
     args: {},
     description: 'A failure to start the container is returned',
     docker: {fail: {creates: [image]}},
@@ -130,4 +154,48 @@ tests.forEach(({args, description, docker, error, expected}) => {
     // Nothing is left running
     return deepEqual(running(fake.containers), []);
   });
+});
+
+test('Bitcoin Core started with data of another has its blocks', async t => {
+  const fake = await startDocker({});
+
+  t.after(fake.kill);
+
+  const kept = await method({is_kept: true, network: 'network'});
+
+  await generateToAddress({
+    address: 'address',
+    count: 2,
+    pass: kept.rpc_pass,
+    port: kept.rpc_port,
+    user: kept.rpc_user,
+  });
+
+  await kept.stop({});
+
+  const {tar} = await kept.get_data({});
+
+  await kept.kill({});
+
+  const restored = await method({data: tar});
+
+  const {blocks} = await getBlockchainInfo({
+    pass: restored.rpc_pass,
+    port: restored.rpc_port,
+    user: restored.rpc_user,
+  });
+
+  await restored.kill({});
+
+  const [first] = fake.containers;
+
+  deepEqual({
+    blocks,
+    auto_remove: first.HostConfig.AutoRemove,
+    host: kept.host,
+    network: first.HostConfig.NetworkMode,
+  },
+  {auto_remove: false, blocks: 3, host: '172.17.0.2', network: 'network'});
+
+  return deepEqual(running(fake.containers), []);
 });

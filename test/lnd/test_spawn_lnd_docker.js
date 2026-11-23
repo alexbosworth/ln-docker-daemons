@@ -215,3 +215,54 @@ tests.forEach(({args, description, docker, error, expected, lnd, version}) => {
     return deepEqual(running(fake.containers), []);
   });
 });
+
+test('LND started from the data of another unlocks its wallet', async t => {
+  const {fake, started} = await startDocker({
+    lnd: {failures: ['unlockWallet']},
+  });
+
+  t.after(fake.kill);
+
+  const kept = await method({...chain, is_kept: true, network: 'network'});
+
+  await kept.stop({});
+
+  const {tar} = await kept.get_data({});
+
+  await kept.kill({});
+
+  const restored = await method({...chain, data: tar});
+
+  // LND only answers when the connection details returned are right
+  const {lnd} = authenticatedLndGrpc({
+    cert: restored.cert,
+    macaroon: restored.macaroon,
+    socket: restored.socket,
+  });
+
+  const wallet = await getWalletInfo({lnd});
+
+  await restored.kill({});
+
+  const [first, second] = fake.containers;
+  const [, node] = started;
+
+  deepEqual({
+    auto_remove: [first.HostConfig.AutoRemove, second.HostConfig.AutoRemove],
+    calls: node.calls,
+    macaroon: restored.macaroon === kept.macaroon,
+    network: first.HostConfig.NetworkMode,
+    public_key: restored.public_key,
+    wallet_public_key: wallet.public_key,
+  },
+  {
+    auto_remove: [false, true],
+    calls: ['unlockWallet', 'unlockWallet', 'getInfo', 'getInfo'],
+    macaroon: true,
+    network: 'network',
+    public_key: nodeKey(1),
+    wallet_public_key: nodeKey(1),
+  });
+
+  return deepEqual(running(fake.containers), []);
+});

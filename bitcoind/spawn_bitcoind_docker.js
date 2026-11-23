@@ -11,6 +11,8 @@ const {getBlockchainInfo} = require('./../bitcoinrpc');
 const {rpcUser} = require('./constants');
 const {spawnDockerImage} =  require('./../docker');
 
+const dataDirectory = '/home/bitcoin/.bitcoin';
+const dataParent = '/home/bitcoin';
 const clean = string => string.replace(/\+/g, '-').replace(/\//g, '_');
 const defaultZmqBlockPort = 28332;
 const defaultZmqTxPort = 28333;
@@ -31,6 +33,12 @@ const zmqTxPort = args => args.zmq_tx_port || defaultZmqTxPort;
   28332 and 28333 inside the container.
 
   {
+    [configuration]: [<Additional Bitcoin Core Argument String>]
+    [data]: <Data Directory Tar Archive Buffer Object>
+    [image]: <Docker Image Name String>
+    [is_kept]: <Keep Container After It Stops Bool>
+    [is_wallet_enabled]: <Enable Bitcoin Core Wallet Bool>
+    [network]: <Docker Network Name String>
     [p2p_port]: <P2P Port Number>
     [rpc_port]: <RPC Port Number>
     [zmq_block_port]: <ZMQ Blocks Port Number>
@@ -39,11 +47,13 @@ const zmqTxPort = args => args.zmq_tx_port || defaultZmqTxPort;
 
   @returns via cbk or Promise
   {
+    get_data: ({}, [cbk]) => <Get Data Directory Tar Archive Promise>
     host: <Host String>
     kill: ({}, [cbk]) => <Kill Promise>
     rpc_pass: <RPC Password String>
     rpc_port: <RPC Port Number>
     rpc_user: <RPC Username String>
+    stop: ({}, [cbk]) => <Stop Gracefully Promise>
     zmq_block_port: <ZMQ Blocks Port Number>
     zmq_tx_port: <ZMQ Transactions Port Number>
   }
@@ -65,7 +75,7 @@ module.exports = (args, cbk) => {
       // Spawn the docker image
       spawnDocker: ['generateAuth', ({generateAuth}, cbk) => {
         const arguments = [
-          '--disablewallet',
+          !args.is_wallet_enabled ? '--disablewallet' : '--disablewallet=0',
           '--listen=1',
           '--persistmempool=false',
           '--printtoconsole',
@@ -77,9 +87,9 @@ module.exports = (args, cbk) => {
           '--txindex',
           `--zmqpubrawblock=tcp://*:${zmqBlockPort(args)}`,
           `--zmqpubrawtx=tcp://*:${zmqTxPort(args)}`,
-        ];
+        ].concat(args.configuration || []);
 
-        const image = dockerBitcoindImage;
+        const image = args.image || dockerBitcoindImage;
 
         // Docker picks a free host port for RPC when no port is specified
         const ports = {'18443/tcp': args.rpc_port};
@@ -97,7 +107,15 @@ module.exports = (args, cbk) => {
           ports[`${args.zmq_tx_port}/tcp`] = args.zmq_tx_port;
         }
 
-        return spawnDockerImage({arguments, image, ports}, cbk);
+        return spawnDockerImage({
+          arguments,
+          image,
+          ports,
+          archives: !args.data ? [] : [{path: dataParent, tar: args.data}],
+          is_kept: args.is_kept,
+          network: args.network,
+        },
+        cbk);
       }],
 
       // Wait for the image to respond to a query
@@ -135,11 +153,15 @@ module.exports = (args, cbk) => {
         ({generateAuth, spawnDocker}, cbk) =>
       {
         return cbk(null, {
+          get_data: ({}, cbk) => {
+            return spawnDocker.getArchive({path: dataDirectory}, cbk);
+          },
           host: spawnDocker.host,
           kill: spawnDocker.kill,
           rpc_pass: generateAuth.rpc_pass,
           rpc_port: spawnDocker.ports['18443/tcp'],
           rpc_user: rpcUser,
+          stop: spawnDocker.stop,
           zmq_block_port: zmqBlockPort(args),
           zmq_tx_port: zmqTxPort(args),
         });

@@ -25,8 +25,11 @@ const {spawnLightningDocker} = require('ln-docker-daemons');
 
 Supported methods:
 
+- cleanUpLightningClusters: Remove cluster templates after a test run
+- prepareLightningClusters: Build cluster templates before a test run
 - setupChannel: Create a channel between lnds
 - spawnBitcoindDocker: Run a Bitcoin Core container
+- spawnEclairDocker: Run a regtest Eclair + bitcoind, which can use BOLT12
 - spawnLightningCluster: Spin up a group of nodes
 - spawnLightningDocker: Run lnd + bitcoind
 - spawnLoopServerDocker: Run a regtest Loop server backed by an lnd
@@ -43,8 +46,17 @@ docker container kill $(docker ps -q)
 
 ## Environment Variables
 
+- `DOCKER_ECLAIR_BITCOIND_VERSION`: set this to use a custom
+  `polarlightning/bitcoind` tag for Eclair's Bitcoin Core
+- `DOCKER_ECLAIR_VERSION`: set this to use a custom `polarlightning/eclair` tag
 - `DOCKER_LND_VERSION`: set this to use a custom LND docker image
 - `DOCKER_LOOP_SERVER_VERSION`: set this to use a custom Loop server image
+- `LN_DOCKER_DAEMONS_CLUSTERS`: JSON array of cluster shapes for the test
+  runner hooks to prepare, like `[{"capacity":1000000,"size":3}]`
+- `LN_DOCKER_DAEMONS_RUN`: set by `prepareLightningClusters` to label the
+  containers and networks made during the run
+- `LN_DOCKER_DAEMONS_TEMPLATES`: set by `prepareLightningClusters` to the
+  directory of the templates that `spawnLightningCluster` restores
 
 Example:
 
@@ -54,7 +66,116 @@ export DOCKER_LND_VERSION="v0.14.0-beta"
 
 A list of available tags can be found here:
 https://hub.docker.com/r/lightninglabs/lnd/tags
+https://hub.docker.com/r/polarlightning/eclair/tags
 https://hub.docker.com/r/lightninglabs/loopserver/tags
+
+## Faster test suites with cluster templates
+
+A test file that calls `spawnLightningCluster` makes its cluster from
+scratch: wallets, blocks and channels. When the test runner prepares a
+template of each cluster shape first, every test file restores its own copy
+of the template instead, which is quicker. Test files need no changes, and a
+test file run on its own still makes its cluster from scratch.
+
+Restored clusters have the same identities, channels and chain each time.
+All of the nodes of a restored cluster use one Bitcoin Core chain on a Docker
+network of their own, so containers on other networks cannot reach their
+sockets. The chain and network go when the cluster or its last node is killed.
+
+On Node.js 24 and later, use the global setup module:
+
+```shell
+LN_DOCKER_DAEMONS_CLUSTERS='[{"capacity":1000000,"size":3}]' \
+  node --test --test-global-setup=node_modules/ln-docker-daemons/cluster/global_setup.js \
+  "test/integration/*.js"
+```
+
+On Node.js 22, use the runner script, which wraps `run` from `node:test`:
+
+```shell
+LN_DOCKER_DAEMONS_CLUSTERS='[{"capacity":1000000,"size":3}]' \
+  node node_modules/ln-docker-daemons/cluster/run_tests.js --concurrency=3 \
+  "test/integration/*.js"
+```
+
+Other test runners can call `prepareLightningClusters` before the tests start
+their processes and `cleanUpLightningClusters` after they finish.
+
+Containers and networks made during a prepared run are labeled with the run.
+Cleaning up removes any that are left, such as a cluster of a test that threw
+before killing it.
+
+During a prepared run, the process and the processes it starts talk to Docker
+through a proxy, by `DOCKER_HOST`. The proxy is a socket in a temporary
+directory that only the user running the tests can open. Cleaning up first
+has the proxy refuse new containers and networks, and waits for Docker to
+answer the ones it is making, even for a process that has exited.
+
+The proxy runs in the process that prepared the run, so that process cannot
+make Docker calls that block it, like `execSync('docker ...')`, while the run
+is active: the call waits for the proxy, which cannot answer. Test files run
+in processes of their own, so this only matters for code in that process,
+like tests run with `--test-isolation=none`. A clean up that fails, like when
+Docker is not running, keeps the run so that cleaning up again removes it, and
+no Docker objects are made until it does. Docker reached over SSH cannot be
+used with cluster templates.
+
+Only the process that prepared a run cleans it up. A process started during a
+run, like a runner inside a test, cannot prepare clusters and leaves the run
+alone.
+
+On SIGINT and SIGTERM the runner script stops the test files and cleans up
+once their processes have exited. On Node.js 24 the test runner calls the
+global teardown when interrupted.
+
+## `cleanUpLightningClusters`
+
+Remove the cluster templates and the Docker objects of the test run
+
+    {}
+
+    @returns via cbk or Promise
+
+## `prepareLightningClusters`
+
+Prepare templates of clusters before tests run, so tests restore them
+
+Spawning a cluster of a prepared shape in this process or in processes it
+starts afterwards restores the template instead of making a new cluster.
+Clean up before preparing again in the same process. A process started by a
+process that prepared clusters cannot prepare clusters itself.
+
+    {
+      specs: [{
+        [capacity]: <Channel Capacity Tokens Number>
+        [lnd_configuration]: [<LND Configuration Argument String>]
+        [size]: <Total Lightning Nodes Number>
+      }]
+    }
+
+    @returns via cbk or Promise
+    {
+      templates_dir: <Templates Directory Path String>
+    }
+
+Example:
+
+```node
+const {cleanUpLightningClusters} = require('ln-docker-daemons');
+const {prepareLightningClusters} = require('ln-docker-daemons');
+const {spawnLightningCluster} = require('ln-docker-daemons');
+
+(async () => {
+  await prepareLightningClusters({specs: [{capacity: 1e6, size: 2}]});
+
+  // The cluster is restored from its template
+  const {kill} = await spawnLightningCluster({capacity: 1e6, size: 2});
+
+  await kill({});
+
+  await cleanUpLightningClusters({});
+})();
+```
 
 ## `setupChannel`
 
@@ -110,6 +231,12 @@ which is published on a free port picked by Docker. ZMQ defaults to ports
 28332 and 28333 inside the container.
 
     {
+      [configuration]: [<Additional Bitcoin Core Argument String>]
+      [data]: <Data Directory Tar Archive Buffer Object>
+      [image]: <Docker Image Name String>
+      [is_kept]: <Keep Container After It Stops Bool>
+      [is_wallet_enabled]: <Enable Bitcoin Core Wallet Bool>
+      [network]: <Docker Network Name String>
       [p2p_port]: <P2P Port Number>
       [rpc_port]: <RPC Port Number>
       [zmq_block_port]: <ZMQ Blocks Port Number>
@@ -118,11 +245,13 @@ which is published on a free port picked by Docker. ZMQ defaults to ports
 
     @returns via cbk or Promise
     {
+      get_data: ({}, [cbk]) => <Get Data Directory Tar Archive Promise>
       host: <Host String>
       kill: ({}, [cbk]) => <Kill Promise>
       rpc_pass: <RPC Password String>
       rpc_port: <RPC Port Number>
       rpc_user: <RPC Username String>
+      stop: ({}, [cbk]) => <Stop Gracefully Promise>
       zmq_block_port: <ZMQ Blocks Port Number>
       zmq_tx_port: <ZMQ Transactions Port Number>
     }
@@ -141,12 +270,109 @@ const {spawnBitcoindDocker} = require('ln-docker-daemons');
 })();
 ```
 
+## `spawnEclairDocker`
+
+Spawn an Eclair Docker with its own Bitcoin Core Docker, on regtest
+
+The Bitcoin Core wallet funds Eclair, use the Eclair API to get an address.
+`request` calls a method of the
+[Eclair API](https://acinq.github.io/eclair/), like `createoffer` and
+`payoffer` for BOLT12, and returns the parsed JSON response.
+
+`configuration` lines are added to Eclair's `eclair.conf`, like
+`eclair.features.keysend = optional`.
+
+The default images are `polarlightning/eclair:0.13.1` with
+`polarlightning/bitcoind:29.0`. Eclair 0.13 needs Bitcoin Core 29 or newer.
+
+    {
+      [configuration]: [<Eclair Configuration Line String>]
+    }
+
+    @returns via cbk or Promise
+    {
+      add_chain_peer: ({socket}, [cbk]) => <Add Chain Peer Promise>
+      chain_socket: <Chain P2P Socket String>
+      generate: ({address, [count]}, [cbk]) => <Generate to Address Promise>
+      kill: ({}, [cbk]) => <Kill Eclair and Bitcoin Core Promise>
+      ln_socket: <LN P2P Socket String>
+      public_key: <Identity Public Key Hex String>
+      request: ({method, [params]}, [cbk]) => <Eclair API Response Promise>
+    }
+
+Example:
+
+```node
+const {spawnEclairDocker} = require('ln-docker-daemons');
+
+(async () => {
+  const [control, target] = await Promise.all([
+    spawnEclairDocker({}),
+    spawnEclairDocker({}),
+  ]);
+
+  // Put both nodes on the same chain and fund the control node
+  await target.add_chain_peer({socket: `${control.chain_socket}:18444`});
+
+  const address = await control.request({method: 'getnewaddress'});
+
+  await control.generate({address, count: 101});
+
+  await control.request({
+    method: 'connect',
+    params: {uri: `${target.public_key}@${target.ln_socket}`},
+  });
+
+  // A low funding fee rate keeps the fee within Eclair's default budget
+  await control.request({
+    method: 'open',
+    params: {
+      fundingFeerateSatByte: 1,
+      fundingSatoshis: 1000000,
+      nodeId: target.public_key,
+    },
+  });
+
+  // Wait for a channel of a node to reach a state
+  const waitFor = async (node, state) => {
+    while ((await node.request({method: 'channels'}))[0].state !== state) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+  };
+
+  // Confirm the funding transaction once it is published
+  await waitFor(control, 'WAIT_FOR_DUAL_FUNDING_CONFIRMED');
+
+  // Eclair uses channels with 8 confirmations
+  await control.generate({address, count: 8});
+
+  await waitFor(control, 'NORMAL');
+  await waitFor(target, 'NORMAL');
+
+  const offer = await target.request({
+    method: 'createoffer',
+    params: {description: 'description'},
+  });
+
+  // Pay the BOLT12 offer
+  await control.request({
+    method: 'payoffer',
+    params: {amountMsat: 100000, blocking: true, offer: offer.encoded},
+  });
+
+  await Promise.all([control.kill({}), target.kill({})]);
+})();
+```
+
 ## `spawnLightningCluster`
 
 Spawn a cluster of nodes
 
 When a channel capacity is specified, each node opens a channel of that size
 to the next node, so the nodes form a line: A -> B -> C
+
+When the test runner prepared a template of a cluster of this shape, the
+cluster is restored from the template instead of being made from scratch.
 
     {
       [capacity]: <Channel Capacity Tokens Number>
@@ -257,6 +483,9 @@ Spawn a new Docker image running LND
 When RPC or tower ports are not specified, Docker picks free host ports for
 them. A p2p port that is not specified is not published to the host.
 
+`data` is a data directory saved by `get_data`, the wallet is unlocked with
+the password that `spawnLndDocker` gives to the wallets it creates.
+
     {
       bitcoind_rpc_host: <Bitcoin Core RPC Host String>
       bitcoind_rpc_pass: <Bitcoin Core RPC Password String>
@@ -265,6 +494,9 @@ them. A p2p port that is not specified is not published to the host.
       [bitcoind_zmq_block_port]: <Bitcoin Core ZMQ Block Port Number>
       [bitcoind_zmq_tx_port]: <Bitcoin Core ZMQ Transaction Port Number>
       [configuration]: [<LND Configuration Argument String>]
+      [data]: <Data Directory With Wallet Tar Archive Buffer Object>
+      [is_kept]: <Keep Container After It Stops Bool>
+      [network]: <Docker Network Name String>
       [p2p_port]: <LND Peer to Peer Listen Port Number>
       [rpc_port]: <LND RPC Port Number>
       [tower_port]: <LND Tower Port Number>
@@ -274,10 +506,13 @@ them. A p2p port that is not specified is not published to the host.
     @returns via cbk or Promise
     {
       cert: <LND Base64 Serialized TLS Cert Base64 String>
+      get_data: ({}, [cbk]) => <Get Data Directory Tar Archive Promise>
+      host: <LND Docker Network Host String>
       kill: ({}, [cbk]) => <Kill LND Docker Promise>
       macaroon: <LND Hex Serialized Macaroon String>
       public_key: <LND Public Key Hex String>
       socket: <LND RPC Host:Port Network Address String>
+      stop: ({}, [cbk]) => <Stop Gracefully Promise>
       tower_socket: <LND Tower Socket Host:Port Network Address String>
     }
 

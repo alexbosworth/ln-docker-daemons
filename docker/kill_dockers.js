@@ -8,8 +8,9 @@ const {isArray} = Array;
 
   {
     dockers: [{
-      kill: ({}, cbk) => <Kill Container Promise>
+      kill: ({[is_immediate]}, cbk) => <Kill Container Promise>
     }]
+    [is_immediate]: <Kill Without Waiting For Clean Exits Bool>
   }
 
   @returns via cbk or Promise
@@ -29,7 +30,7 @@ module.exports = (args, cbk) => {
       // Kill the dockers
       kill: ['validate', ({}, cbk) => {
         return asyncEach(args.dockers, (docker, cbk) => {
-          return docker.kill({}, cbk);
+          return docker.kill({is_immediate: args.is_immediate}, cbk);
         },
         cbk);
       }],

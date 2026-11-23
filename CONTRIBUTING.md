@@ -1,5 +1,9 @@
 # Contributing
 
+## Changelog
+
+- When a bullet wraps, indent its 2nd and later lines by 4 spaces.
+
 ## Code
 
 - A method that takes `args` reads them as `args.amount`. It does not

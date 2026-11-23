@@ -15,17 +15,19 @@
     "async": "3.2.6",
     "asyncjs-util": "1.2.12",
     "dockerode": "5.0.1",
-    "lightning": "14.0.0"
+    "lightning": "14.1.0"
   },
   "description": "Spawn and control LN Docker daemons",
   "engines": {
     "node": ">=22"
   },
   "files": [
+    "CHANGELOG.md",
     "bitcoind",
     "bitcoinrpc",
     "cluster",
     "docker",
+    "eclair",
     "index.js",
     "lnd",
     "loop",
@@ -44,8 +46,8 @@
     "url": "git+https://github.com/alexbosworth/ln-docker-daemons.git"
   },
   "scripts": {
-    "integration-tests": "node --test \"test/integration/*.js\"",
+    "integration-tests": "LN_DOCKER_DAEMONS_CLUSTERS='[{\"capacity\":1000000,\"size\":3}]' node cluster/run_tests.js \"test/integration/*.js\"",
     "test": "node --experimental-test-coverage --test \"test/!(integration)/**/*.js\""
   },
-  "version": "9.0.0"
+  "version": "9.1.0"
 }

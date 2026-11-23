@@ -16,6 +16,7 @@ const startServer = server => new Promise(resolve => {
 const emptyRequest = Buffer.alloc(5);
 const grpc = {':status': 200, 'content-type': 'application/grpc'};
 const healthPath = '/grpc.health.v1.Health/Check';
+const ignore = Function.prototype; // A no-op for errors that do not matter
 const termsPath = '/looprpc.SwapServer/LoopOutTerms';
 const termsRequest = Buffer.from('0000000002080b', 'hex');
 const fallback = {path: termsPath, request: termsRequest};
@@ -303,7 +304,8 @@ const tests = [
 
 // Opening a request throws on some Node versions, as after a go away
 test('A request that throws when it is opened is an error', async t => {
-  const session = connect('http://127.0.0.1:1').on('error', () => {});
+  // Errors of the session do not matter, it is only used for its type
+  const session = connect('http://127.0.0.1:1').on('error', ignore);
   const sessionType = Object.getPrototypeOf(session);
 
   session.destroy();

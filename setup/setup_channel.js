@@ -103,7 +103,6 @@ module.exports = (args, cbk) => {
               local_tokens: args.capacity || channelCapacityTokens,
               partner_csv_delay: args.partner_csv_delay,
               partner_public_key: args.to.public_key || args.to.id,
-              socket: args.to.socket,
             },
             cbk);
           });

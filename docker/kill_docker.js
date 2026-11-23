@@ -8,6 +8,7 @@ const t = 1;
 
   {
     container: <Docker Container Object>
+    [is_immediate]: <Kill Without Waiting For a Clean Exit Bool>
   }
 
   @returns via cbk or Promise
@@ -26,7 +27,7 @@ module.exports = (args, cbk) => {
 
       // Stop the running image
       stop: ['validate', ({}, cbk) => {
-        return args.container.stop({t}, err => {
+        const stopped = err => {
           if (!!err && err.reason === errorAlreadyStopped) {
             return cbk();
           }
@@ -35,12 +36,24 @@ module.exports = (args, cbk) => {
             return cbk();
           }
 
+          // Exit early when the container is not running to kill
+          if (!!err && err.statusCode === 409) {
+            return cbk();
+          }
+
           if (!!err) {
             return cbk([503, 'UnexpectedErrorStoppingContainer', {err}]);
           }
 
           return cbk();
-        });
+        };
+
+        // Exit early when the container is thrown away without a clean exit
+        if (!!args.is_immediate) {
+          return args.container.kill({}, stopped);
+        }
+
+        return args.container.stop({t}, stopped);
       }],
 
       // Remove the container

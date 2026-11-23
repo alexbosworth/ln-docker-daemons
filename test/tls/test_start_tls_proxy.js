@@ -3,6 +3,7 @@ const {createServer} = require('node:http2');
 const {deepEqual} = require('node:assert').strict;
 const {rejects} = require('node:assert').strict;
 const net = require('node:net');
+const {networkInterfaces} = require('node:os');
 const test = require('node:test');
 const tls = require('node:tls');
 
@@ -10,6 +11,11 @@ const makeSelfSignedCert = require('./../../tls/make_self_signed_cert');
 const method = require('./../../tls/start_tls_proxy');
 
 const {cert, key} = makeSelfSignedCert({});
+const hasIpv6 = Object.values(networkInterfaces()).flat().some(n => {
+  return n.address === '::1';
+});
+const ignore = Function.prototype; // A no-op for errors that do not matter
+const ipv6Test = {false: test.skip, true: test}[hasIpv6];
 
 // Start a plain HTTP/2 server that answers every request like a gRPC server
 const startPlainServer = () => new Promise(resolve => {
@@ -57,7 +63,7 @@ const endedByClose = args => new Promise(resolve => {
 
   socket.once('secureConnect', () => args.proxy.close({}));
 
-  socket.on('error', () => {});
+  socket.on('error', ignore);
 
   return socket.once('close', () => resolve(true));
 });
@@ -128,7 +134,7 @@ test('A TLS connection ends when the plain port refuses it', async () => {
       port: proxy.port,
     });
 
-    socket.on('error', () => {});
+    socket.on('error', ignore);
 
     return socket.once('close', () => resolve(true));
   });
@@ -159,7 +165,7 @@ test('The plain connection ends when the TLS client resets', async () => {
     socket: tcp,
   });
 
-  socket.on('error', () => {});
+  socket.on('error', ignore);
 
   const plain = await plainConnected;
 
@@ -222,20 +228,7 @@ const proxyWithIpv6Failing = async args => {
 };
 
 // A TLS client reaches the proxy over the IPv6 loopback too
-test('The proxy is reached over the IPv6 loopback', async t => {
-  const hasIpv6 = await new Promise(resolve => {
-    const probe = net.createServer();
-
-    probe.once('error', () => resolve(false));
-
-    return probe.listen(0, '::1', () => probe.close(() => resolve(true)));
-  });
-
-  // Exit early when this machine has no IPv6 loopback
-  if (!hasIpv6) {
-    return t.skip('No IPv6 loopback');
-  }
-
+ipv6Test('The proxy is reached over the IPv6 loopback', async () => {
   const server = await startPlainServer();
 
   const proxy = await method({cert, key, port: server.address().port});
@@ -315,20 +308,13 @@ test('An unexpected failure to listen on ::1 is an error', async t => {
 });
 
 // A real collision on ::1 moves the proxy to another port, and it starts once
-test('A port that is really taken on ::1 moves the proxy', async t => {
+ipv6Test('A port that is really taken on ::1 moves the proxy', async t => {
   // Take a port on ::1, the way another service could
   const taken = await new Promise(resolve => {
     const blocker = net.createServer();
 
-    blocker.once('error', () => resolve());
-
     return blocker.listen(0, '::1', () => resolve(blocker));
   });
-
-  // Exit early when this machine has no IPv6 loopback
-  if (!taken) {
-    return t.skip('No IPv6 loopback');
-  }
 
   const server = await startPlainServer();
   const takenPort = taken.address().port;

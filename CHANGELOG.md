@@ -1,5 +1,29 @@
 # Versions
 
+## 9.1.0
+
+- `cleanUpLightningClusters`: Add method to remove cluster templates and the
+    containers and networks left over from the test run
+- `prepareLightningClusters`: Add method to build cluster templates once, so
+    `spawnLightningCluster` restores them instead of making new clusters
+- `spawnBitcoindDocker`: Add `configuration`, `image` and `is_wallet_enabled`
+    to pass more arguments, run another image and use the wallet
+- `spawnBitcoindDocker`: Add `data`, `is_kept` and `network` to start from
+    saved data, keep the container and join a Docker network
+- `spawnBitcoindDocker`: Add `get_data` and `stop` to stop gracefully and
+    save the data directory
+- `spawnEclairDocker`: Add method to run a regtest Eclair with its own Bitcoin
+    Core, to test paying and receiving BOLT12 offers
+- `spawnLightningCluster`: Open channels at the same time after mining once,
+    so clusters with channels start faster
+- `spawnLndDocker`: Add `data`, `is_kept` and `network` to start from saved
+    data, keep the container and join a Docker network
+- `spawnLndDocker`: Add `get_data` and `stop` to stop gracefully and save the
+    data directory
+- Add `cluster/global_setup.js` for `node --test --test-global-setup` and
+    `cluster/run_tests.js` for running `node:test` files on Node.js 22
+- Update `lightning` dependency to 14.1.0
+
 ## 9.0.0
 
 - `spawnLightningDocker`: Add `docker_host` to reach LND from other containers
@@ -9,11 +33,11 @@
 ### Breaking Changes
 
 - Container ports are published on `127.0.0.1` only, not on every network
-  interface. On Docker Engine before 28.0.0, other hosts on the same network
-  segment can still reach ports published on `127.0.0.1`
+    interface. On Docker Engine before 28.0.0, other hosts on the same network
+    segment can still reach ports published on `127.0.0.1`
 - Container ports no longer answer on IPv6 `::1`, so clients that resolve
-  `localhost` to `::1` need to fall back to `127.0.0.1` to use the returned
-  `localhost` sockets
+    `localhost` to `::1` need to fall back to `127.0.0.1` to use the returned
+    `localhost` sockets
 
 ## 8.1.4
 

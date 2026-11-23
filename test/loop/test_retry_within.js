@@ -1,4 +1,5 @@
 const {deepEqual} = require('node:assert').strict;
+const {fail} = require('node:assert').strict;
 const test = require('node:test');
 
 const fastForward = require('./../docker/fast_forward');
@@ -130,10 +131,9 @@ test('No try starts after the time limit when the clock is set back', t => {
   const clock = {late: 0};
   const startedAt = performance.now();
   const tries = [];
-  const wallClock = Date.now();
 
-  // The system clock is set back an hour while the monotonic clock goes on
-  t.mock.method(Date, 'now', () => wallClock - (!clock.late ? 0 : 36e5));
+  // The system clock, which can be set back, is never read
+  t.mock.method(Date, 'now', fail);
   t.mock.method(performance, 'now', () => startedAt + clock.late);
 
   return new Promise(resolve => {

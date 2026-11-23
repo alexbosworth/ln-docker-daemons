@@ -14,11 +14,11 @@ const key = readFileSync(join(__dirname, 'fake_lnd.key'));
 const nodeKey = index => `03${String(index).padStart(64, '0')}`;
 const protos = join(dirname(require.resolve('lightning')), 'grpc', 'protos');
 const seed = [...Array(24)].map((_, i) => `word${i}`);
-const txId = Buffer.alloc(32).toString('hex');
 
 // The gRPC API of LND, loaded the way the lightning package loads it
-const {lnrpc} = grpc.loadPackageDefinition(loadSync(
-  ['lightning.proto', 'walletunlocker.proto'].map(n => join(protos, n)),
+const {lnrpc, walletrpc} = grpc.loadPackageDefinition(loadSync(
+  ['lightning.proto', 'walletkit.proto', 'walletunlocker.proto']
+    .map(n => join(protos, n)),
   {
     defaults: true,
     enums: String,
@@ -32,14 +32,17 @@ const {lnrpc} = grpc.loadPackageDefinition(loadSync(
 /** Start a fake LND that answers over TLS gRPC like a regtest node
 
   {
-    [failures]: [<Fail Next Call to genSeed or initWallet String>]
+    [behavior]: <Outcomes of Calls as Fake LND Takes Them Object>
+    [failures]: [<Fail Next Call to genSeed, initWallet, unlockWallet String>]
     index: <Node Identity Index Number>
+    [macaroon]: <Admin Macaroon of an Existing Wallet Buffer Object>
   }
 
   @returns via Promise
   {
     calls: [<Called Method Name String>]
     cert: <TLS Certificate PEM Buffer Object>
+    index: <Node Identity Index Number>
     kill: () => <Stop Server>
     macaroon: <Admin Macaroon Buffer Object>
     port: <Listening Port Number>
@@ -51,9 +54,14 @@ const {lnrpc} = grpc.loadPackageDefinition(loadSync(
 */
 module.exports = async args => {
   const calls = [];
-  const {lnd} = fakeLnd({listed: [true], pending: [true], policies: [true]});
+  const {lnd} = fakeLnd({
+    listed: [true],
+    pending: [true],
+    policies: [true],
+    ...args.behavior,
+  });
   const failures = [...(args.failures || [])];
-  const macaroon = randomBytes(32);
+  const macaroon = args.macaroon || randomBytes(32);
   const publicKey = nodeKey(args.index);
   const wallet = {};
 
@@ -111,11 +119,20 @@ module.exports = async args => {
 
       return cbk(null, {admin_macaroon: macaroon});
     },
+
+    unlockWallet: (call, cbk) => {
+      if (isFailing('unlockWallet')) {
+        return cbk({code: grpc.status.UNAVAILABLE, details: 'not ready'});
+      }
+
+      return cbk(null, {});
+    },
   });
 
   server.addService(lnrpc.Lightning.service, {
     connectPeer: authorized('connectPeer', lnd.default.connectPeer),
     getChanInfo: authorized('getChanInfo', lnd.default.getChanInfo),
+    getNodeInfo: authorized('getNodeInfo', lnd.default.getNodeInfo),
     getInfo: authorized('getInfo', ({}, cbk) => cbk(null, {
       alias: 'fake',
       best_header_timestamp: '1',
@@ -128,19 +145,8 @@ module.exports = async args => {
       version: '0.21.4-beta',
     })),
     listChannels: authorized('listChannels', lnd.default.listChannels),
-    listUnspent: authorized('listUnspent', ({}, cbk) => cbk(null, {
-      utxos: [{
-        address: 'bcrt1qfake',
-        address_type: 'WITNESS_PUBKEY_HASH',
-        amount_sat: '5000000000',
-        confirmations: '1',
-        outpoint: {output_index: 0, txid_str: txId},
-        pk_script: '00',
-      }],
-    })),
-    newAddress: authorized('newAddress', ({}, cbk) => {
-      return cbk(null, {address: 'bcrt1qfake'});
-    }),
+    listUnspent: authorized('listUnspent', lnd.default.listUnspent),
+    newAddress: authorized('newAddress', lnd.default.newAddress),
     openChannel: call => {
       calls.push('openChannel');
 
@@ -151,6 +157,14 @@ module.exports = async args => {
     pendingChannels: authorized(
       'pendingChannels',
       lnd.default.pendingChannels,
+    ),
+  });
+
+  server.addService(walletrpc.WalletKit.service, {
+    getTransaction: authorized('getTransaction', lnd.wallet.getTransaction),
+    publishTransaction: authorized(
+      'publishTransaction',
+      lnd.wallet.publishTransaction,
     ),
   });
 
@@ -167,6 +181,7 @@ module.exports = async args => {
     cert,
     macaroon,
     port,
+    index: args.index,
     kill: () => server.forceShutdown(),
     wallet,
     public_key: publicKey,

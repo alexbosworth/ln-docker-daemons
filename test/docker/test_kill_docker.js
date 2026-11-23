@@ -4,6 +4,7 @@ const test = require('node:test');
 
 const method = require('./../../docker/kill_docker');
 
+const killed = ['kill', {}];
 const stopped = ['stop', {t: 1}];
 
 // Make a container that records how it gets stopped and removed
@@ -11,6 +12,11 @@ const makeContainer = args => {
   const calls = [];
 
   const container = {
+    kill: (options, cbk) => {
+      calls.push(['kill', options]);
+
+      return cbk(args.stop);
+    },
     remove: cbk => {
       calls.push(['remove']);
 
@@ -46,6 +52,17 @@ const tests = [
     description: 'A container that is already being removed is not an error',
     expected: [stopped, ['remove']],
     remove: {statusCode: 409},
+  },
+  {
+    args: {is_immediate: true},
+    description: 'A container is killed right away when asked',
+    expected: [killed, ['remove']],
+  },
+  {
+    args: {is_immediate: true},
+    description: 'A container that is not running to kill is removed',
+    expected: [killed, ['remove']],
+    stop: {statusCode: 409},
   },
   {
     description: 'A failure to stop the container is returned',
