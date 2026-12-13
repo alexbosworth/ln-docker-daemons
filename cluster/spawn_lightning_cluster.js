@@ -4,6 +4,7 @@ const {stat} = require('node:fs');
 const asyncAuto = require('async/auto');
 const {returnResult} = require('asyncjs-util');
 
+const isClusterChannels = require('./is_cluster_channels');
 const restoreCluster = require('./restore_cluster');
 const spawnFreshCluster = require('./spawn_fresh_cluster');
 const templateKey = require('./template_key');
@@ -15,13 +16,15 @@ const isCapacity = n => n === undefined || (isInteger(n) && n > 0);
 const isSize = n => n === undefined || n === null || (isInteger(n) && n > 0);
 const manifestFile = 'manifest.json';
 
-/** Spawn a cluster of nodes
-
-  When a channel capacity is specified, each node opens a channel of that size
-  to the next node, so the nodes form a line: A -> B -> C
+/** Spawn a cluster of nodes, where node i opens channel i to node i + 1
 
   {
-    [capacity]: <Channel Capacity Tokens Number>
+    [capacity]: <Capacity of Each Node Pair Channel Tokens Number>
+    [channels]: [{
+      capacity: <Channel Capacity Tokens Number>
+      [give_tokens]: <Tokens to Give to the Partner Number>
+      [is_private]: <Channel Is Not Announced to the Network Bool>
+    }]
     [lnd_configuration]: [<LND Configuration Argument String>]
     [size]: <Total Lightning Nodes Number>
   }
@@ -29,8 +32,11 @@ const manifestFile = 'manifest.json';
   @returns via cbk or Promise
   {
     channels: [{
+      capacity: <Channel Capacity Tokens Number>
       from: <Opening Node Index Number>
+      give_tokens: <Tokens Given to the Partner Number>
       id: <Standard Format Channel Id String>
+      is_private: <Channel Is Not Announced to the Network Bool>
       to: <Partner Node Index Number>
       transaction_id: <Funding Transaction Id Hex String>
       transaction_vout: <Funding Transaction Output Index Number>
@@ -58,6 +64,10 @@ module.exports = (args, cbk) => {
 
         if (!isSize(args.size)) {
           return cbk([400, 'ExpectedPositiveClusterSize']);
+        }
+
+        if (!isClusterChannels(args)) {
+          return cbk([400, 'ExpectedValidClusterChannels']);
         }
 
         return cbk();
@@ -90,6 +100,7 @@ module.exports = (args, cbk) => {
         if (!template) {
           return spawnFreshCluster({
             capacity: args.capacity,
+            channels: args.channels,
             lnd_configuration: args.lnd_configuration,
             size: args.size,
           },

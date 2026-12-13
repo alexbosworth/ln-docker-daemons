@@ -8,7 +8,7 @@ const {getPeerInfo} = require('./../bitcoinrpc');
 const {isSafeInteger} = Number;
 const timeout = 1000 * 5;
 
-/** Check that a Bitcoin Core has the blocks a peer had when it connected
+/** Check that a Bitcoin Core has the blocks of the headers a peer gave it
 
   {
     pass: <RPC Password String>
@@ -66,7 +66,7 @@ module.exports = (args, cbk) => {
         cbk);
       }],
 
-      // Get the heights that the peers had when they connected
+      // Get the heights of the headers that the peers gave
       getPeers: ['getAddedNode', ({getAddedNode}, cbk) => {
         if (!getAddedNode.addresses.length) {
           return cbk([503, 'ExpectedPeerToSyncChainWith']);
@@ -81,7 +81,7 @@ module.exports = (args, cbk) => {
         cbk);
       }],
 
-      // The chain has to be as far along as the peer was when it connected
+      // The chain has to have the blocks of the headers the peer gave
       check: [
         'getAddedNode',
         'getInfo',
@@ -100,9 +100,11 @@ module.exports = (args, cbk) => {
           return cbk([503, 'ExpectedPeerToSyncChainWith']);
         }
 
-        const height = peer.starting_height;
+        // Bitcoin Core 32 has no starting height of a peer, so its synced
+        // headers are used, which are at least that height once synced
+        const height = peer.synced_headers;
 
-        // Bitcoin Core shows -1 until the peer has said what its height is
+        // Bitcoin Core shows -1 until the peer has given it headers
         if (!isSafeInteger(height) || height < 0) {
           return cbk([503, 'ExpectedPeerToAdvertiseItsChainHeight']);
         }

@@ -1,0 +1,7 @@
+{
+  "dockerHubApi": "https://hub.docker.com/v2/namespaces",
+  "gitHubApi": "https://api.github.com/repos",
+  "maxTagPages": 10,
+  "platforms": ["amd64", "arm64"],
+  "tagPageSize": 100
+}

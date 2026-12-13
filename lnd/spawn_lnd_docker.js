@@ -37,6 +37,7 @@ const walletPassword = 'password';
     [bitcoind_zmq_tx_port]: <Bitcoin Core ZMQ Transaction Port Number>
     [configuration]: [<LND Configuration Argument String>]
     [data]: <Data Directory With Wallet Tar Archive Buffer Object>
+    [image]: <LND Docker Image Name String>
     [is_kept]: <Keep Container After It Stops Bool>
     [network]: <Docker Network Name String>
     [p2p_port]: <LND Peer to Peer Listen Port Number>
@@ -146,7 +147,7 @@ module.exports = (args, cbk) => {
           ports,
           archives: !args.data ? [] : [{path: dataParent, tar: args.data}],
           arguments: arguments.concat(args.configuration || []),
-          image: lndImage({}).image,
+          image: args.image || lndImage({}).image,
           is_kept: args.is_kept,
           network: args.network,
         },

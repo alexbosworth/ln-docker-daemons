@@ -78,7 +78,7 @@ const tests = [
   },
   {
     args: {peers: [peerSocket], unadvertised_calls: never},
-    description: 'A peer that has not given its height is not synced with',
+    description: 'A peer that has not given its headers is not synced with',
     error: [503, 'ExpectedPeerToAdvertiseItsChainHeight'],
   },
   {

@@ -129,15 +129,15 @@ module.exports = args => {
       return {result: {blocks: addresses.length}};
 
     case 'getpeerinfo': {
-      // Unsynced peers had more blocks than the chain when they connected
+      // Unsynced peers gave headers for more blocks than the chain has
       const synced = addresses.length + (!!args.is_unsynced ? 1 : 0);
 
-      // Bitcoin Core shows -1 until a peer has said what its height is
+      // Bitcoin Core shows -1 until a peer has given it headers
       const unadvertised = args.unadvertised_calls || 0;
 
       const height = peerCalls(calls) <= unadvertised ? -1 : synced;
 
-      return {result: peers.map(addr => ({addr, startingheight: height}))};
+      return {result: peers.map(addr => ({addr, synced_headers: height}))};
     }
 
     case 'getblockhash':

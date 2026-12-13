@@ -37,7 +37,8 @@ const polling = [
   '--bitcoind.txpollinginterval=1s',
 ];
 
-// Tests pick the LND version explicitly, so ignore any set for the shell
+// Tests pick image versions explicitly, so ignore any set for the shell
+delete process.env.DOCKER_BITCOIND_VERSION;
 delete process.env.DOCKER_LND_VERSION;
 
 // What LND started with a new seed and ports Docker picks looks like
@@ -151,6 +152,12 @@ const tests = [
     args: chain,
     description: 'An LND version picked in the environment is used',
     expected: makeExpected({image: versioned}),
+    version,
+  },
+  {
+    args: {...chain, image: dockerLndImage},
+    description: 'An LND image that is given is used over the environment',
+    expected: makeExpected({}),
     version,
   },
   {

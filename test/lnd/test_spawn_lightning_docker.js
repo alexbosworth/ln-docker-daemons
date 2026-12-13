@@ -20,7 +20,8 @@ const isChainArg = arg => arg.startsWith('--bitcoind.') && !isPass(arg);
 const isPass = arg => arg.startsWith('--bitcoind.rpcpass=');
 const running = containers => containers.filter(n => !n.is_removed);
 
-// Tests use the default LND version, whatever is set for the shell
+// Tests use the default image versions, whatever is set for the shell
+delete process.env.DOCKER_BITCOIND_VERSION;
 delete process.env.DOCKER_LND_VERSION;
 
 // Spawn Bitcoin Core with LND, use the pair, describe it, then stop it

@@ -1,0 +1,9 @@
+{
+  "dockerVariables": [
+    "DOCKER_CERT_PATH",
+    "DOCKER_HOST",
+    "DOCKER_TLS_VERIFY"
+  ],
+  "runLabel": "ln-docker-daemons.run",
+  "runVariable": "LN_DOCKER_DAEMONS_RUN"
+}

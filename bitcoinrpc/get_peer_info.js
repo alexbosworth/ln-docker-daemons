@@ -20,7 +20,7 @@ const params = [];
   {
     peers: [{
       socket: <Peer Address String>
-      starting_height: <Peer Best Chain Height When It Connected Number>
+      synced_headers: <Height of Last Header in Common With Peer Number>
     }]
   }
 */
@@ -62,7 +62,7 @@ module.exports = (args, cbk) => {
       peers: ['request', ({request}, cbk) => {
         const peers = (request || []).map(peer => ({
           socket: peer.addr,
-          starting_height: peer.startingheight,
+          synced_headers: peer.synced_headers,
         }));
 
         return cbk(null, {peers});

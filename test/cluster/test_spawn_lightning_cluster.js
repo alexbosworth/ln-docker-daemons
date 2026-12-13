@@ -17,11 +17,13 @@ const clusterAddress = '2N8hwP1WmJrFF5QWABn38y63uYLhnJYJYTF';
 const {firstPickedPort} = fakeDocker;
 const images = [dockerBitcoindImage, dockerLndImage];
 const isOpener = lnd => lnd.calls.includes('openChannel');
+const line = {capacity: 1e6, give_tokens: 0, is_private: false};
 const mined = chains => chains.flatMap(n => n.addresses.slice(1)).length;
 const neverStarting = [...Array(25)].map(() => dockerBitcoindImage);
 const running = containers => containers.filter(n => !n.is_removed);
 
-// Tests use the default LND version, whatever is set for the shell
+// Tests use the default image versions, whatever is set for the shell
+delete process.env.DOCKER_BITCOIND_VERSION;
 delete process.env.DOCKER_LND_VERSION;
 
 // Spawn a cluster, describe what was started, then stop it
@@ -125,6 +127,19 @@ const tests = [
     },
   },
   {
+    args: {channels: []},
+    description: 'A single node can be asked for no channels',
+    expected: {
+      channels: [],
+      created: 2,
+      ids: [nodeKey(1)],
+      live: 2,
+      mined: 1,
+      openers: [],
+      peers: 0,
+    },
+  },
+  {
     args: {capacity: 1e6},
     description: 'A single node has no partner to open a channel to',
     expected: {
@@ -141,7 +156,7 @@ const tests = [
     args: {capacity: 1e6, size: 2},
     description: 'Nodes are connected and open channels in a line',
     expected: {
-      channels: [{...channel, from: 0, to: 1}],
+      channels: [{...channel, ...line, from: 0, to: 1}],
       created: 4,
       ids: [nodeKey(1), nodeKey(2)],
       live: 4,
@@ -154,12 +169,57 @@ const tests = [
     args: {capacity: 1e6, size: 3},
     description: 'Funds are matured once and channels open together',
     expected: {
-      channels: [{...channel, from: 0, to: 1}, {...channel, from: 1, to: 2}],
+      channels: [
+        {...channel, ...line, from: 0, to: 1},
+        {...channel, ...line, from: 1, to: 2},
+      ],
       created: 6,
       ids: [nodeKey(1), nodeKey(2), nodeKey(3)],
       live: 6,
       mined: 3 + 2 + 100 + 6,
       openers: [0, 1],
+      peers: 3,
+    },
+  },
+  {
+    args: {
+      channels: [
+        {capacity: 1e6},
+        {capacity: 2e6, give_tokens: 5e5, is_private: true},
+      ],
+      size: 3,
+    },
+    description: 'Each channel opens with its own settings',
+    expected: {
+      channels: [
+        {...channel, ...line, from: 0, to: 1},
+        {
+          ...channel,
+          capacity: 2e6,
+          from: 1,
+          give_tokens: 5e5,
+          is_private: true,
+          to: 2,
+        },
+      ],
+      created: 6,
+      ids: [nodeKey(1), nodeKey(2), nodeKey(3)],
+      live: 6,
+      mined: 3 + 2 + 100 + 6,
+      openers: [0, 1],
+      peers: 3,
+    },
+  },
+  {
+    args: {channels: [{capacity: 1e6}], size: 3},
+    description: 'Fewer channels than node pairs leave the last nodes out',
+    expected: {
+      channels: [{...channel, ...line, from: 0, to: 1}],
+      created: 6,
+      ids: [nodeKey(1), nodeKey(2), nodeKey(3)],
+      live: 6,
+      mined: 3 + 1 + 100 + 6,
+      openers: [0],
       peers: 3,
     },
   },
@@ -186,6 +246,59 @@ const tests = [
     args: {capacity: 1.5},
     description: 'A channel capacity is expected to be a whole number',
     error: [400, 'ExpectedPositiveClusterChannelCapacity'],
+  },
+  {
+    args: {capacity: 1e6, channels: [], size: 2},
+    description: 'Channels are asked for by capacity or one by one',
+    error: [400, 'ExpectedValidClusterChannels'],
+  },
+  {
+    args: {channels: {capacity: 1e6}, size: 2},
+    description: 'Channels are expected to be an array',
+    error: [400, 'ExpectedValidClusterChannels'],
+  },
+  {
+    args: {channels: [{capacity: 1e6}, {capacity: 1e6}], size: 2},
+    description: 'There are fewer channels than nodes',
+    error: [400, 'ExpectedValidClusterChannels'],
+  },
+  {
+    args: {channels: [null], size: 2},
+    description: 'Channels are expected to be described',
+    error: [400, 'ExpectedValidClusterChannels'],
+  },
+  {
+    args: {channels: [{capacity: 0}], size: 2},
+    description: 'A channel is expected to have a capacity',
+    error: [400, 'ExpectedValidClusterChannels'],
+  },
+  {
+    args: {channels: [{capacity: 1e6, give_tokens: 1e6}], size: 2},
+    description: 'A channel is expected to give less than its capacity',
+    error: [400, 'ExpectedValidClusterChannels'],
+  },
+  {
+    args: {channels: [{capacity: 1e6, give_tokens: -1}], size: 2},
+    description: 'A channel is expected to give a positive amount',
+    error: [400, 'ExpectedValidClusterChannels'],
+  },
+  {
+    args: {channels: [{capacity: 1e6, give_tokens: 1.5}], size: 2},
+    description: 'A channel is expected to give a whole amount',
+    error: [400, 'ExpectedValidClusterChannels'],
+  },
+  {
+    args: {channels: [{capacity: 1e6, is_private: 1}], size: 2},
+    description: 'A channel is expected to be private or not',
+    error: [400, 'ExpectedValidClusterChannels'],
+  },
+  {
+    args: {
+      channels: [{capacity: 1e6, give_tokens: 1, is_private: 1}],
+      size: 2,
+    },
+    description: 'A channel that gives is expected to be private or not',
+    error: [400, 'ExpectedValidClusterChannels'],
   },
   {
     args: {size: 0},

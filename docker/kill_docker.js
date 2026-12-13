@@ -1,10 +1,12 @@
 const asyncAuto = require('async/auto');
 const {returnResult} = require('asyncjs-util');
 
+const removeContainer = require('./remove_container');
+
 const errorAlreadyStopped = 'container already stopped';
 const t = 1;
 
-/** Kill a running docker container
+/** Kill a running docker container, returning once it is removed
 
   {
     container: <Docker Container Object>
@@ -56,25 +58,9 @@ module.exports = (args, cbk) => {
         return args.container.stop({t}, stopped);
       }],
 
-      // Remove the container
+      // Remove the container, waiting until it has left its networks
       remove: ['stop', ({}, cbk) => {
-        return args.container.remove(err => {
-          // Exit early when the container is already gone
-          if (!!err && err.statusCode === 404) {
-            return cbk();
-          }
-
-          // Exit early when the container is already being removed
-          if (!!err && err.statusCode === 409) {
-            return cbk();
-          }
-
-          if (!!err) {
-            return cbk([503, 'UnexpectedErrorRemovingContainer', {err}]);
-          }
-
-          return cbk();
-        });
+        return removeContainer({container: args.container}, cbk);
       }],
     },
     returnResult({reject, resolve}, cbk));

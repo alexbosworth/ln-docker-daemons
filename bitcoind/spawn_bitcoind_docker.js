@@ -6,7 +6,7 @@ const asyncRetry = require('async/retry');
 const {returnResult} = require('asyncjs-util');
 
 const {bitcoindPorts} = require('./constants');
-const {dockerBitcoindImage} = require('./constants');
+const bitcoindImage = require('./bitcoind_image');
 const {getBlockchainInfo} = require('./../bitcoinrpc');
 const {rpcUser} = require('./constants');
 const {spawnDockerImage} =  require('./../docker');
@@ -89,7 +89,7 @@ module.exports = (args, cbk) => {
           `--zmqpubrawtx=tcp://*:${zmqTxPort(args)}`,
         ].concat(args.configuration || []);
 
-        const image = args.image || dockerBitcoindImage;
+        const image = args.image || bitcoindImage({}).image;
 
         // Docker picks a free host port for RPC when no port is specified
         const ports = {'18443/tcp': args.rpc_port};

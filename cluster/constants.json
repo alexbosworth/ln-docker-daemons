@@ -1,0 +1,7 @@
+{
+  "clusterSpecs": "LN_DOCKER_DAEMONS_CLUSTERS",
+  "generateAddress": "2N8hwP1WmJrFF5QWABn38y63uYLhnJYJYTF",
+  "lowscryptVariable": "LN_DOCKER_DAEMONS_LOWSCRYPT",
+  "templatesDirectory": "LN_DOCKER_DAEMONS_TEMPLATES",
+  "templatesPrefix": "ln-docker-daemons-"
+}

@@ -33,6 +33,7 @@ const lnd = {
   lnd_macaroon: macaroon.toString('hex'),
 };
 
+delete process.env.DOCKER_BITCOIND_VERSION;
 delete process.env.DOCKER_LOOP_SERVER_VERSION;
 
 // The files copied into the container: the LND cert and admin macaroon

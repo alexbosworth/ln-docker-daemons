@@ -75,13 +75,16 @@ const noDaemon = () => ({files: {}, kill: () => {}, ports: {}});
     }
     [fail]: {
       [archives]: [<Fail Getting Archives of Path String>]
+      [build]: <Fail Building Images 'cut', 'request' or 'step' String>
       [copy]: <Fail Copying Files Into Containers Bool>
       [creates]: [<Fail Creating a Container of Image Name String>]
       [image]: <Fail Checking For Images Bool>
       [inspect]: <Fail Inspecting Containers Bool>
       [lists]: <Fail Listing 'containers' or 'networks' String>
       [networks]: <Fail Creating 'create' or Removing 'remove' String>
-      [removes]: <Fail Removing Containers 'conflict' or 'error' String>
+      [removes]: <Fail Removing 'conflict', 'error' or 'stuck' String>
+      [removing]: <Inspections Until a Container Being Removed Is Gone Number>
+      [used]: <Refuse Removing Networks As In Use Count Number>
       [pull]: <Fail Pulling 'request' or 'stream' String>
       [starts]: <Fail Starting Containers Count Number>
       [stops]: <Fail Stopping Containers Count Number>
@@ -93,6 +96,13 @@ const noDaemon = () => ({files: {}, kill: () => {}, ports: {}});
 
   @returns via Promise
   {
+    builds: [{
+      buildargs: <Build Arguments Object>
+      files: {
+        <Build Context File Path String>: <File Contents Buffer Object>
+      }
+      t: <Built Image Name String>
+    }]
     containers: [{
       Cmd: [<Command Argument String>]
       ExposedPorts: <Exposed Ports Object>
@@ -124,6 +134,7 @@ const noDaemon = () => ({files: {}, kill: () => {}, ports: {}});
   }
 */
 module.exports = async args => {
+  const builds = [];
   const containers = [];
   const daemons = {...args.daemons};
   const networks = [];
@@ -135,6 +146,7 @@ module.exports = async args => {
   const pulled = [...(args.images || [])];
   let starts = fail.starts || 0;
   let stops = fail.stops || 0;
+  let used = fail.used || 0;
 
   const find = id => containers.find(n => n.id === id);
 
@@ -233,6 +245,39 @@ module.exports = async args => {
       return res.end(`${stringify({status: 'Downloaded newer image'})}\n`);
     }],
 
+    [/^POST \/build$/, ({raw, res, reply, url}) => {
+      const buildargs = JSON.parse(url.searchParams.get('buildargs'));
+      const t = url.searchParams.get('t');
+
+      if (fail.build === 'request') {
+        return reply(500, {message: 'Docker failed to start the build'});
+      }
+
+      builds.push({buildargs, t, files: filesInTar(raw)});
+
+      res.writeHead(200, {'Content-Type': 'application/json'});
+
+      const step = `${stringify({stream: 'Step 1/2 : FROM builder'})}\n`;
+
+      // Drop the connection partway through the build
+      if (fail.build === 'cut') {
+        return res.write(step, () => res.socket.destroy());
+      }
+
+      res.write(step);
+
+      // A step that fails is reported in the build output
+      if (fail.build === 'step') {
+        const error = 'The command returned a non-zero code: 2';
+
+        return res.end(`${stringify({error, errorDetail: {code: 2}})}\n`);
+      }
+
+      pulled.push(t);
+
+      return res.end(`${stringify({stream: `Successfully tagged ${t}`})}\n`);
+    }],
+
     [/^GET \/containers\/json$/, ({reply, url}) => {
       const [key, value] = labelOf(url).split('=');
 
@@ -285,7 +330,18 @@ module.exports = async args => {
         return reply(500, {message: 'Docker failed to inspect the container'});
       }
 
-      return reply(200, describe(find(match[1])));
+      const container = find(match[1]);
+
+      // A container being removed is gone after it has been inspected a bit
+      if (!!container && !!container.removing && !--container.removing) {
+        container.is_removed = true;
+      }
+
+      if (!container || !!container.is_removed) {
+        return reply(404, {message: `No such container: ${match[1]}`});
+      }
+
+      return reply(200, describe(container));
     }],
 
     [/^POST \/containers\/(\w+)\/stop$/, ({match, reply}) => {
@@ -309,7 +365,13 @@ module.exports = async args => {
     [/^DELETE \/containers\/(\w+)$/, ({match, reply, url}) => {
       const container = find(match[1]);
 
-      if (fail.removes === 'conflict') {
+      // Docker that is already removing a container refuses to remove it
+      if (fail.removes === 'conflict' || fail.removes === 'stuck') {
+        const inspections = fail.removes === 'stuck' ? Infinity : 1;
+        const removing = fail.removing || inspections;
+
+        container.removing = container.removing || removing;
+
         return reply(409, {message: 'removal is already in progress'});
       }
 
@@ -404,6 +466,15 @@ module.exports = async args => {
         return reply(404, {message: `network ${match[1]} not found`});
       }
 
+      // A network with containers still attached cannot be removed
+      if (!!used) {
+        used -= 1;
+
+        const inUse = `network ${network.Name} has active endpoints`;
+
+        return reply(403, {message: `error while removing network: ${inUse}`});
+      }
+
       network.is_removed = true;
 
       return reply(204);
@@ -455,6 +526,7 @@ module.exports = async args => {
   }
 
   return {
+    builds,
     containers,
     fail,
     networks,

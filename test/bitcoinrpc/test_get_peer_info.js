@@ -33,13 +33,13 @@ const startServer = respond => {
 const tests = [
   {
     args: {},
-    description: 'Peers are returned with addresses and starting heights',
+    description: 'Peers are returned with addresses and synced headers',
     expected: {
-      peers: [{socket: '172.17.0.2:18444', starting_height: 3000}],
+      peers: [{socket: '172.17.0.2:18444', synced_headers: 3000}],
     },
     respond: reply(200, stringify({
       error: null,
-      result: [{addr: '172.17.0.2:18444', startingheight: 3000}],
+      result: [{addr: '172.17.0.2:18444', synced_headers: 3000}],
     })),
   },
   {

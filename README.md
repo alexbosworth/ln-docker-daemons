@@ -46,13 +46,17 @@ docker container kill $(docker ps -q)
 
 ## Environment Variables
 
-- `DOCKER_ECLAIR_BITCOIND_VERSION`: set this to use a custom
-  `polarlightning/bitcoind` tag for Eclair's Bitcoin Core
+- `DOCKER_BITCOIND_VERSION`: set this to use another `bitcoin/bitcoin` tag
+  for Bitcoin Core, like `31.3`
+- `DOCKER_ECLAIR_BITCOIND_VERSION`: set this to use another `bitcoin/bitcoin`
+  tag for Eclair's Bitcoin Core
 - `DOCKER_ECLAIR_VERSION`: set this to use a custom `polarlightning/eclair` tag
 - `DOCKER_LND_VERSION`: set this to use a custom LND docker image
 - `DOCKER_LOOP_SERVER_VERSION`: set this to use a custom Loop server image
 - `LN_DOCKER_DAEMONS_CLUSTERS`: JSON array of cluster shapes for the test
   runner hooks to prepare, like `[{"capacity":1000000,"size":3}]`
+- `LN_DOCKER_DAEMONS_LOWSCRYPT`: set this to `1` for the test runner hooks to
+  make template wallets that unlock quickly, see `is_lowscrypt`
 - `LN_DOCKER_DAEMONS_RUN`: set by `prepareLightningClusters` to label the
   containers and networks made during the run
 - `LN_DOCKER_DAEMONS_TEMPLATES`: set by `prepareLightningClusters` to the
@@ -65,6 +69,7 @@ export DOCKER_LND_VERSION="v0.14.0-beta"
 ```
 
 A list of available tags can be found here:
+https://hub.docker.com/r/bitcoin/bitcoin/tags
 https://hub.docker.com/r/lightninglabs/lnd/tags
 https://hub.docker.com/r/polarlightning/eclair/tags
 https://hub.docker.com/r/lightninglabs/loopserver/tags
@@ -100,6 +105,25 @@ LN_DOCKER_DAEMONS_CLUSTERS='[{"capacity":1000000,"size":3}]' \
 
 Other test runners can call `prepareLightningClusters` before the tests start
 their processes and `cleanUpLightningClusters` after they finish.
+
+### Template wallets that unlock quickly
+
+Unlocking LND wallets is most of the time a restore takes. Set
+`LN_DOCKER_DAEMONS_LOWSCRYPT=1`, or pass `is_lowscrypt` to
+`prepareLightningClusters`, to make the template wallets with an LND built
+with the `lowscrypt` tag. A wallet keeps the scrypt settings it was made with,
+so the release LND that restored clusters run unlocks it quickly.
+
+The first time, the LND image is built locally from the release tag of the
+LND image in use, as `ln-docker-daemons/lnd-lowscrypt:<tag>-<hash>`, where
+the hash is of the Dockerfile it is built with. That compiles LND, which takes
+a few minutes and downloads Go modules. Later runs use the built image. A new
+LND version or Dockerfile is built again on first use, and images built
+before are left for you to remove.
+
+The `lowscrypt` tag only changes the wallet. LND's macaroon database and seed
+use scrypt settings of their own, so unlocking still takes some time.
+Wallets made this way are only for tests: their keys are easy to brute force.
 
 Containers and networks made during a prepared run are labeled with the run.
 Cleaning up removes any that are left, such as a cluster of a test that threw
@@ -146,8 +170,14 @@ Clean up before preparing again in the same process. A process started by a
 process that prepared clusters cannot prepare clusters itself.
 
     {
+      [is_lowscrypt]: <Make Template Wallets That Unlock Quickly Bool>
       specs: [{
-        [capacity]: <Channel Capacity Tokens Number>
+        [capacity]: <Capacity of Each Node Pair Channel Tokens Number>
+        [channels]: [{
+          capacity: <Channel Capacity Tokens Number>
+          [give_tokens]: <Tokens to Give to the Partner Number>
+          [is_private]: <Channel Is Not Announced to the Network Bool>
+        }]
         [lnd_configuration]: [<LND Configuration Argument String>]
         [size]: <Total Lightning Nodes Number>
       }]
@@ -283,7 +313,7 @@ The Bitcoin Core wallet funds Eclair, use the Eclair API to get an address.
 `eclair.features.keysend = optional`.
 
 The default images are `polarlightning/eclair:0.13.1` with
-`polarlightning/bitcoind:29.0`. Eclair 0.13 needs Bitcoin Core 29 or newer.
+`bitcoin/bitcoin:32.1`. Eclair 0.13 needs Bitcoin Core 29 or newer.
 
     {
       [configuration]: [<Eclair Configuration Line String>]
@@ -368,14 +398,27 @@ const {spawnEclairDocker} = require('ln-docker-daemons');
 
 Spawn a cluster of nodes
 
-When a channel capacity is specified, each node opens a channel of that size
-to the next node, so the nodes form a line: A -> B -> C
+Nodes form a line, where node i opens channel i to node i + 1: A -> B -> C.
+When a channel capacity is specified, every node but the last opens a public
+channel of that size. Alternatively, `channels` sets each channel on its own:
+its capacity, tokens to give to the partner and whether it is private. There
+can be fewer channels than node pairs, then the last nodes have no channels.
+
+Channels are ready when both of their nodes know the policies of both nodes.
+A private channel is only known to its own two nodes.
 
 When the test runner prepared a template of a cluster of this shape, the
 cluster is restored from the template instead of being made from scratch.
+Clusters that have the same channels share a template, whether the channels
+are given by capacity or one by one.
 
     {
-      [capacity]: <Channel Capacity Tokens Number>
+      [capacity]: <Capacity of Each Node Pair Channel Tokens Number>
+      [channels]: [{
+        capacity: <Channel Capacity Tokens Number>
+        [give_tokens]: <Tokens to Give to the Partner Number>
+        [is_private]: <Channel Is Not Announced to the Network Bool>
+      }]
       [lnd_configuration]: [<LND Configuration Argument String>]
       [size]: <Total Lightning Nodes Number>
     }
@@ -383,8 +426,11 @@ cluster is restored from the template instead of being made from scratch.
     @returns via cbk or Promise
     {
       channels: [{
+        capacity: <Channel Capacity Tokens Number>
         from: <Opening Node Index Number>
+        give_tokens: <Tokens Given to the Partner Number>
         id: <Standard Format Channel Id String>
+        is_private: <Channel Is Not Announced to the Network Bool>
         to: <Partner Node Index Number>
         transaction_id: <Funding Transaction Id Hex String>
         transaction_vout: <Funding Transaction Output Index Number>
@@ -437,6 +483,25 @@ const {spawnLightningCluster} = require('ln-docker-daemons');
   const [alice, bob, carol] = nodes;
 
   // Stop all the nodes
+  await kill({});
+})();
+```
+
+Example with a public channel and a private channel that gives tokens:
+
+```node
+const {spawnLightningCluster} = require('ln-docker-daemons');
+
+(async () => {
+  // Alice -> Bob is public, Bob -> Carol is private and Carol starts with 1e5
+  const {kill} = await spawnLightningCluster({
+    channels: [
+      {capacity: 1e6},
+      {capacity: 1e6, give_tokens: 1e5, is_private: true},
+    ],
+    size: 3,
+  });
+
   await kill({});
 })();
 ```
@@ -495,6 +560,7 @@ the password that `spawnLndDocker` gives to the wallets it creates.
       [bitcoind_zmq_tx_port]: <Bitcoin Core ZMQ Transaction Port Number>
       [configuration]: [<LND Configuration Argument String>]
       [data]: <Data Directory With Wallet Tar Archive Buffer Object>
+      [image]: <LND Docker Image Name String>
       [is_kept]: <Keep Container After It Stops Bool>
       [network]: <Docker Network Name String>
       [p2p_port]: <LND Peer to Peer Listen Port Number>

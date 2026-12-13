@@ -15,6 +15,9 @@ const image = dockerBitcoindImage;
 const isAuth = arg => arg.startsWith('--rpcauth=');
 const running = containers => containers.filter(n => !n.is_removed);
 
+// Tests use the default image version, whatever is set for the shell
+delete process.env.DOCKER_BITCOIND_VERSION;
+
 // The arguments Bitcoin Core is started with, other than its RPC auth
 const startArgs = args => [
   '--disablewallet',
@@ -198,4 +201,27 @@ test('Bitcoin Core started with data of another has its blocks', async t => {
   {auto_remove: false, blocks: 3, host: '172.17.0.2', network: 'network'});
 
   return deepEqual(running(fake.containers), []);
+});
+
+test('A Bitcoin Core version picked in the environment is used', async t => {
+  const versioned = `${image.split(':')[0]}:29.0`;
+
+  const fake = await startDocker({
+    daemons: {[versioned]: bitcoindDaemon({started: []})},
+    images: [versioned],
+  });
+
+  t.after(async () => {
+    delete process.env.DOCKER_BITCOIND_VERSION;
+
+    return await fake.kill();
+  });
+
+  process.env.DOCKER_BITCOIND_VERSION = '29.0';
+
+  const {kill} = await method({});
+
+  await kill({});
+
+  return deepEqual(fake.containers.map(n => n.Image), [versioned]);
 });

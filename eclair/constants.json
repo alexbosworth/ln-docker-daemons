@@ -1,0 +1,5 @@
+{
+  "dockerEclairBitcoindImage": "bitcoin/bitcoin:32.1",
+  "dockerEclairImage": "polarlightning/eclair:0.13.1",
+  "generateAddress": "2N8hwP1WmJrFF5QWABn38y63uYLhnJYJYTF"
+}

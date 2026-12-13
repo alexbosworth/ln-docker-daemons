@@ -1,5 +1,26 @@
 # Versions
 
+## 9.2.0
+
+- Change default Bitcoin Core version to 32.1, from the `bitcoin/bitcoin`
+    image
+- Change default Eclair Bitcoin Core version to 32.1, from the
+    `bitcoin/bitcoin` image
+- Change default LND version to v0.21.8-beta
+- `prepareLightningClusters`: Add `channels` to cluster specs
+- `prepareLightningClusters`: Add `is_lowscrypt` to make template wallets
+    that unlock quickly, with an LND image built locally once
+- `spawnLightningCluster`: Add `channels` to open each channel with its own
+    capacity, tokens given to the partner and privacy
+- `spawnLightningCluster`: Add `capacity`, `give_tokens` and `is_private` to
+    returned `channels`
+- `spawnLndDocker`: Add `image` to run another LND image
+- Add `DOCKER_BITCOIND_VERSION` to use another `bitcoin/bitcoin` tag
+- `DOCKER_ECLAIR_BITCOIND_VERSION`: Change to a `bitcoin/bitcoin` tag
+- Add `LN_DOCKER_DAEMONS_LOWSCRYPT` for the test runner hooks to make
+    template wallets that unlock quickly
+- Update `lightning` dependency to 15.0.0
+
 ## 9.1.0
 
 - `cleanUpLightningClusters`: Add method to remove cluster templates and the

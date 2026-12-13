@@ -1,4 +1,4 @@
 {
-  "dockerBitcoindImage": "ruimarinho/bitcoin-core:23.0",
+  "dockerBitcoindImage": "bitcoin/bitcoin:32.1",
   "rpcUser": "bitcoinrpc"
 }
