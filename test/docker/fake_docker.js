@@ -115,6 +115,7 @@ const noDaemon = () => ({files: {}, kill: () => {}, ports: {}});
       [is_forced]: <Container Was Force Removed Bool>
       [is_killed]: <Container Was Killed Without a Clean Exit Bool>
       [is_removed]: <Container Was Removed Bool>
+      [is_removing_volumes]: <Anonymous Volumes Were Removed Bool>
       [is_started]: <Container Was Started Bool>
       [is_stopped]: <Container Was Stopped Bool>
       [ports]: {
@@ -380,6 +381,7 @@ module.exports = async args => {
       }
 
       container.is_forced = url.searchParams.get('force') === 'true';
+      container.is_removing_volumes = url.searchParams.get('v') === 'true';
       container.is_removed = true;
 
       return reply(204);

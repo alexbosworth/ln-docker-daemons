@@ -15,6 +15,7 @@ const longPath = `/${'a'.repeat(101)}`;
 const longUnicodePath = `/${'é'.repeat(51)}`;
 const path = '/data/file';
 const running = containers => containers.filter(n => !n.is_removed);
+const volumed = containers => containers.filter(n => !n.is_removing_volumes);
 const tar = makeTar({files: [{data: file, path: 'restored'}]}).tar;
 
 // The create request made for a spawn with an exposed port
@@ -303,6 +304,9 @@ tests.forEach(({args, description, docker, error, expected}) => {
     }
 
     // Nothing is left behind, whether the spawn worked or not
-    return deepEqual(running(fake.containers), []);
+    deepEqual(running(fake.containers), []);
+
+    // Anonymous volumes go with their containers, so none are left behind
+    return deepEqual(volumed(fake.containers), []);
   });
 });

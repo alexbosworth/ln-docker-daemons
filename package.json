@@ -15,7 +15,7 @@
     "async": "3.2.6",
     "asyncjs-util": "1.2.12",
     "dockerode": "5.0.1",
-    "lightning": "15.0.0"
+    "lightning": "15.0.1"
   },
   "description": "Spawn and control LN Docker daemons",
   "engines": {
@@ -50,5 +50,5 @@
     "integration-tests": "LN_DOCKER_DAEMONS_CLUSTERS='[{\"capacity\":1000000,\"size\":3},{\"channels\":[{\"capacity\":1000000,\"give_tokens\":100000},{\"capacity\":1000000,\"give_tokens\":200000,\"is_private\":true}],\"size\":3}]' node cluster/run_tests.js \"test/integration/*.js\"",
     "test": "node --experimental-test-coverage --test \"test/!(integration)/**/*.js\""
   },
-  "version": "9.2.0"
+  "version": "9.2.1"
 }

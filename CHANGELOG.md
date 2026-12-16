@@ -1,5 +1,9 @@
 # Versions
 
+## 9.2.1
+
+- Update `lightning` dependency to 15.0.1
+
 ## 9.2.0
 
 - Change default Bitcoin Core version to 32.1, from the `bitcoin/bitcoin`

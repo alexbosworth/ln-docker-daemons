@@ -7,7 +7,7 @@ const method = require('./../../docker/kill_docker');
 const gone = {statusCode: 404};
 const inspected = ['inspect'];
 const killed = ['kill', {}];
-const removed = ['remove', {force: true}];
+const removed = ['remove', {force: true, v: true}];
 const stopped = ['stop', {t: 1}];
 
 // Make a container that records how it gets stopped and removed

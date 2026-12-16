@@ -35,37 +35,37 @@ const makeContainer = args => {
 
 const tests = [
   {
-    description: 'A container is force removed and checked to be gone',
-    expected: {inspects: 1, removes: [{force: true}]},
+    description: 'A container and its volumes are removed and checked gone',
+    expected: {inspects: 1, removes: [{force: true, v: true}]},
   },
   {
     description: 'A container that is already gone is not an error',
-    expected: {inspects: 1, removes: [{force: true}]},
+    expected: {inspects: 1, removes: [{force: true, v: true}]},
     remove: {statusCode: 404},
   },
   {
     description: 'A container that Docker is removing is waited for',
-    expected: {inspects: 4, removes: [{force: true}]},
+    expected: {inspects: 4, removes: [{force: true, v: true}]},
     inspects: [null, null, null],
     remove: {statusCode: 409},
   },
   {
     description: 'A container that is never removed is an error in the end',
     error: [503, 'ExpectedContainerToBeRemoved'],
-    expected: {inspects: 600, removes: [{force: true}]},
+    expected: {inspects: 600, removes: [{force: true, v: true}]},
     is_stuck: true,
     remove: {statusCode: 409},
   },
   {
     description: 'A failure to remove the container is returned',
     error: [503, 'UnexpectedErrorRemovingContainer'],
-    expected: {inspects: 0, removes: [{force: true}]},
+    expected: {inspects: 0, removes: [{force: true, v: true}]},
     remove: {statusCode: 500},
   },
   {
     description: 'A failure to check the container is gone is returned',
     error: [503, 'UnexpectedErrorCheckingContainerRemoved'],
-    expected: {inspects: 1, removes: [{force: true}]},
+    expected: {inspects: 1, removes: [{force: true, v: true}]},
     inspects: [{statusCode: 500}],
   },
 ];

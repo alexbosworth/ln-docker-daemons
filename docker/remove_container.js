@@ -29,7 +29,8 @@ module.exports = (args, cbk) => {
 
       // Remove the container, forcing out a container that is still running
       remove: ['validate', ({}, cbk) => {
-        return args.container.remove({force: true}, err => {
+        // v also removes anonymous volumes, which Docker otherwise leaves
+        return args.container.remove({force: true, v: true}, err => {
           // Exit early when the container is already gone
           if (isGone(err)) {
             return cbk();

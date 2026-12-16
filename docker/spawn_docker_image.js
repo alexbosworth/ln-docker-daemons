@@ -20,6 +20,8 @@ const isFile = n => !!n && isBuffer(n.data) && isString(n.path);
 const isString = n => typeof n === 'string';
 const {keys} =  Object;
 const localhostIp = '127.0.0.1';
+// v also removes anonymous volumes, which a never started container keeps
+const removeOptions = {force: true, v: true};
 const stopAfterRuntimeSeconds = 60;
 
 /** Spawn a new docker image
@@ -207,7 +209,7 @@ module.exports = (args, cbk) => {
           }
 
           // Remove the container so a failed copy does not leave it behind
-          return container.remove({force: true}, () => cbk([
+          return container.remove(removeOptions, () => cbk([
             503,
             'UnexpectedErrorCopyingFilesToDockerContainer',
             {err},
@@ -227,7 +229,7 @@ module.exports = (args, cbk) => {
           }
 
           // Remove the container so a failed copy does not leave it behind
-          return container.remove({force: true}, () => cbk([
+          return container.remove(removeOptions, () => cbk([
             503,
             'UnexpectedErrorExtractingArchiveToDockerContainer',
             {err},
@@ -253,7 +255,7 @@ module.exports = (args, cbk) => {
           }
 
           // Remove the container so a failed start does not leave it behind
-          return container.remove({force: true}, () => cbk(err));
+          return container.remove(removeOptions, () => cbk(err));
         });
       }],
 
