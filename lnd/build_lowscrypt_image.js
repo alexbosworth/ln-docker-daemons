@@ -27,6 +27,7 @@ const tagOf = image => {
 
   {
     image: <Release LND Image Name String>
+    [log]: <Log Line Function> (line) => {}
   }
 
   @returns via cbk or Promise
@@ -106,6 +107,11 @@ module.exports = (args, cbk) => {
         // Exit early when the image is already built
         if (!!existing) {
           return cbk();
+        }
+
+        // A build shows no progress, so say that it can take a while
+        if (!!args.log) {
+          args.log(`Building ${image}, which takes a few minutes`);
         }
 
         return docker.buildImage(Readable.from([context.tar]), {

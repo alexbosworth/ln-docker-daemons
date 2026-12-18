@@ -1,5 +1,12 @@
 # Versions
 
+## 9.4.0
+
+- Change default LND version to v0.22.0-beta
+- `prepareLightningClusters`: Add `log` to say when building the lowscrypt
+    LND image starts, which takes a few minutes
+- Update `lightning` dependency to 16.0.0
+
 ## 9.3.0
 
 - `spawnLightningCluster`, `spawnLightningDocker`: `generate` waits for LND to

@@ -171,6 +171,7 @@ process that prepared clusters cannot prepare clusters itself.
 
     {
       [is_lowscrypt]: <Make Template Wallets That Unlock Quickly Bool>
+      [log]: <Log Line Function> (line) => {}
       specs: [{
         [capacity]: <Capacity of Each Node Pair Channel Tokens Number>
         [channels]: [{

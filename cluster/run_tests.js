@@ -91,6 +91,7 @@ asyncAuto({
     return prepareLightningClusters({
       specs,
       is_lowscrypt: process.env[lowscryptVariable] === '1',
+      log: console.log, // Say when a slow image build starts
     },
     cbk);
   }],

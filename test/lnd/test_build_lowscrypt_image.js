@@ -16,7 +16,7 @@ const build = async args => {
   const fake = await fakeDocker(args.docker || {});
 
   try {
-    const {image} = await method({image: args.image});
+    const {image} = await method({image: args.image, log: args.log});
 
     const builds = fake.builds.map(n => ({
       buildargs: n.buildargs,
@@ -161,4 +161,20 @@ test('A Dockerfile that cannot be read is an error', async t => {
   const error = [503, 'UnexpectedErrorPackingLowscryptDockerfile'];
 
   return await rejects(failing({image: dockerLndImage}), error);
+});
+
+test('A build that starts is logged, and a built image is not', async () => {
+  const lines = [];
+
+  const log = line => lines.push(line);
+
+  const built = {images: [lowscryptImage({tag})]};
+
+  await build({log, image: dockerLndImage});
+
+  await build({log, docker: built, image: dockerLndImage});
+
+  return deepEqual(lines, [
+    `Building ${lowscryptImage({tag})}, which takes a few minutes`,
+  ]);
 });

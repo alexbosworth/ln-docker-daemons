@@ -33,6 +33,7 @@ const isSpec = n => !!n && isShape(n) && isClusterChannels(n);
 
   {
     [is_lowscrypt]: <Make Template Wallets That Unlock Quickly Bool>
+    [log]: <Log Line Function> (line) => {}
     specs: [{
       [capacity]: <Capacity of Each Node Pair Channel Tokens Number>
       [channels]: [{
@@ -129,7 +130,11 @@ module.exports = (args, cbk) => {
         }
 
         // Restores run the release LND, which unlocks these wallets quickly
-        return buildLowscryptImage({image: lndImage({}).image}, cbk);
+        return buildLowscryptImage({
+          image: lndImage({}).image,
+          log: args.log,
+        },
+        cbk);
       }],
 
       // Build each template once, a few at a time

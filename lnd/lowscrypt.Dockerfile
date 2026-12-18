@@ -3,9 +3,9 @@
 # Only for test wallets: the scrypt settings are too weak to protect funds.
 ARG lnd_image
 
-FROM golang:1.27.3-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 
-# LND release tag to build, like v0.21.8-beta
+# LND release tag to build, like v0.22.0-beta
 ARG checkout
 
 # Use the Go version that the LND checkout asks for
