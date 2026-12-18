@@ -117,7 +117,7 @@ module.exports = args => {
       const height = parseInt(params[0], 16);
       const vout = [{scriptPubKey: {address: addresses[height - 1]}}];
 
-      return {result: {hash: params[0], tx: [{vout}]}};
+      return {result: {height, hash: params[0], tx: [{vout}]}};
     }
 
     case 'getblockchaininfo':

@@ -2,6 +2,7 @@ const asyncAuto = require('async/auto');
 const {returnResult} = require('asyncjs-util');
 
 const {addPeer} = require('./../bitcoinrpc');
+const generateForLnd = require('./generate_for_lnd');
 const {generateToAddress} = require('./../bitcoinrpc');
 const {getBlockInfo} = require('./../bitcoinrpc');
 const {killDockers} = require('./../docker');
@@ -135,9 +136,11 @@ module.exports = (args, cbk) => {
           cert: spawnLightningDaemon.cert,
           chain_socket: `${spawnChainDaemon.host}`,
           docker_host: spawnLightningDaemon.host,
-          generate: (args, cbk) => generateToAddress({
+          // Generating resolves once LND is synced to the new blocks
+          generate: (args, cbk) => generateForLnd({
             address: args.address,
             count: args.count,
+            lnd: spawnLightningDaemon.lnd,
             pass: spawnChainDaemon.rpc_pass,
             port: spawnChainDaemon.rpc_port,
             user: spawnChainDaemon.rpc_user,

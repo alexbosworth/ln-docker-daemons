@@ -407,6 +407,8 @@ can be fewer channels than node pairs, then the last nodes have no channels.
 Channels are ready when both of their nodes know the policies of both nodes.
 A private channel is only known to its own two nodes.
 
+A node's `generate` resolves once its LND is synced to the new blocks.
+
 When the test runner prepared a template of a cluster of this shape, the
 cluster is restored from the template instead of being made from scratch.
 Clusters that have the same channels share a template, whether the channels
@@ -514,6 +516,9 @@ Ports are optional. When RPC or tower ports are not specified, Docker picks
 free host ports for them. Other ports that are not specified are only
 reachable over the Docker network.
 
+`generate` resolves once LND is synced to the new blocks, so LND can make
+transactions with the mined funds right away.
+
     {
       [chain_p2p_port]: <Chain Network P2P Listen Port Number>
       [chain_rpc_port]: <Chain Node RPC Port Number>
@@ -533,6 +538,7 @@ reachable over the Docker network.
       cert: <LND Base64 Serialized TLS Cert>
       chain_socket: <Chain P2P Socket String>
       docker_host: <LND Docker Network Host String>
+      generate: ({address, [count]}, [cbk]) => <Generate to Address Promise>
       kill: ({}, [cbk]) => <Kill LND Daemon Promise>
       ln_socket: <LN P2P Socket String>
       macaroon: <LND Hex Serialized Macaroon String>
@@ -575,6 +581,7 @@ the password that `spawnLndDocker` gives to the wallets it creates.
       get_data: ({}, [cbk]) => <Get Data Directory Tar Archive Promise>
       host: <LND Docker Network Host String>
       kill: ({}, [cbk]) => <Kill LND Docker Promise>
+      lnd: <Authenticated LND API Object>
       macaroon: <LND Hex Serialized Macaroon String>
       public_key: <LND Public Key Hex String>
       socket: <LND RPC Host:Port Network Address String>

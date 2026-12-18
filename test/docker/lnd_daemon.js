@@ -2,6 +2,7 @@ const fakeLndServer = require('./../lnd/fake_lnd_server');
 
 const certPath = '/root/.lnd/tls.cert';
 const dataPath = '/root/.lnd';
+const flag = (cmd, k) => cmd.find(n => n.startsWith(k)).slice(k.length);
 const macaroonPath = '/root/.lnd/data/chain/bitcoin/regtest/admin.macaroon';
 const rpcPort = '10009/tcp';
 
@@ -15,12 +16,16 @@ const rpcPort = '10009/tcp';
   }
 
   @returns
-  <Start Daemon Function> ({files}) => <Started Daemon Promise>
+  <Start Daemon Function> ({cmd, daemon_at, files}) => <Started Daemon>
 */
 module.exports = args => {
   let starts = 0;
 
-  return async ({files}) => {
+  return async ({cmd, daemon_at, files}) => {
+    const [host] = flag(cmd, '--bitcoind.rpchost=').split(':');
+
+    const chain = daemon_at(host);
+
     // The data directory holds the identity and macaroon of a wallet
     const data = !files[dataPath] ? null : JSON.parse(files[dataPath]);
 
@@ -30,6 +35,8 @@ module.exports = args => {
     const lnd = await fakeLndServer({
       behavior: args.behavior,
       failures: args.failures,
+      // LND follows the height of its Bitcoin Core, or is at 1 without one
+      get_height: !chain ? () => 1 : chain.height,
       index: !data ? starts : data.index,
       macaroon: !data ? undefined : Buffer.from(data.macaroon, 'hex'),
     });

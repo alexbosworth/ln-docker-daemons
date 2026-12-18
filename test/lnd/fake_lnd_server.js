@@ -34,6 +34,7 @@ const {lnrpc, walletrpc} = grpc.loadPackageDefinition(loadSync(
   {
     [behavior]: <Outcomes of Calls as Fake LND Takes Them Object>
     [failures]: [<Fail Next Call to genSeed, initWallet, unlockWallet String>]
+    get_height: () => <Chain Height Number>
     index: <Node Identity Index Number>
     [macaroon]: <Admin Macaroon of an Existing Wallet Buffer Object>
   }
@@ -133,11 +134,12 @@ module.exports = async args => {
     connectPeer: authorized('connectPeer', lnd.default.connectPeer),
     getChanInfo: authorized('getChanInfo', lnd.default.getChanInfo),
     getNodeInfo: authorized('getNodeInfo', lnd.default.getNodeInfo),
+    // LND is synced at the height of the chain it follows
     getInfo: authorized('getInfo', ({}, cbk) => cbk(null, {
       alias: 'fake',
       best_header_timestamp: '1',
       block_hash: '0'.repeat(64),
-      block_height: 1,
+      block_height: args.get_height(),
       chains: [{chain: 'bitcoin', network: 'regtest'}],
       color: '#000000',
       identity_pubkey: publicKey,

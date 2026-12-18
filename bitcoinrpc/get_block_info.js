@@ -18,6 +18,7 @@ const infoVerbosityFlag = 1;
 
   @returns via cbk or Promise
   {
+    height: <Block Height Number>
     tx: [<Transaction Id Hex String>]
   }
 */

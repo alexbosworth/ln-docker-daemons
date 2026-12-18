@@ -1,5 +1,11 @@
 # Versions
 
+## 9.3.0
+
+- `spawnLightningCluster`, `spawnLightningDocker`: `generate` waits for LND to
+    sync to the new blocks, so LND 0.22 can make transactions right after
+- `spawnLndDocker`: Add `lnd` to return the authenticated LND API object
+
 ## 9.2.1
 
 - Update `lightning` dependency to 15.0.1

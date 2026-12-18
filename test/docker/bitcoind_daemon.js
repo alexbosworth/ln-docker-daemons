@@ -44,6 +44,7 @@ module.exports = args => async ({cmd, files}) => {
         return Buffer.from(JSON.stringify({addresses: bitcoind.addresses}));
       },
     },
+    height: () => bitcoind.addresses.length, // LND follows this height
     kill: bitcoind.kill,
     ports: {[rpcPort]: bitcoind.port},
   };

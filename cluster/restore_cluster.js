@@ -13,7 +13,7 @@ const {returnResult} = require('asyncjs-util');
 const generateBlocks = require('./generate_blocks');
 const {createNetwork} = require('./../docker');
 const {killDockers} = require('./../docker');
-const {generateToAddress} = require('./../bitcoinrpc');
+const {generateForLnd} = require('./../lnd');
 const retryUnlessStopped = require('./retry_unless_stopped');
 const spawnChainNodes = require('./spawn_chain_nodes');
 
@@ -212,8 +212,10 @@ module.exports = (args, cbk) => {
         const killing = [];
         const live = new Set(spawn.nodes);
 
-        // Mine on the one chain of the cluster
-        const generate = (args, cbk) => generateToAddress({
+        // Mine on the one chain of the cluster, then wait for the node's LND
+        // to be synced to the new blocks
+        const generate = lnd => (args, cbk) => generateForLnd({
+          lnd,
           address: args.address,
           count: args.count,
           pass: spawn.chain.rpc_pass,
@@ -282,9 +284,9 @@ module.exports = (args, cbk) => {
           }),
           nodes: spawn.nodes.map((node, i) => ({
             generate: (args, cbk) => generateBlocks({
-              generate,
               address: args.address,
               count: args.count,
+              generate: generate(lnds[i]),
               lnd: lnds[i],
             },
             cbk),

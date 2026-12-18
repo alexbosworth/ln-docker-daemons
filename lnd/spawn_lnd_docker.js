@@ -52,6 +52,7 @@ const walletPassword = 'password';
     get_data: ({}, [cbk]) => <Get Data Directory Tar Archive Promise>
     host: <LND Docker Network Host String>
     kill: ({}, [cbk]) => <Kill LND Dockers Promise>
+    lnd: <Authenticated LND API Object>
     macaroon: <LND Hex Serialized Macaroon String>
     public_key: <LND Public Key Hex String>
     socket: <LND RPC Host:Port Network Address String>
@@ -273,12 +274,16 @@ module.exports = (args, cbk) => {
 
       // LND fully spawned
       spawned: [
+        'authenticated',
         'getCertificate',
         'macaroon',
         'spawnDocker',
         'waitForRpc',
-        ({getCertificate, macaroon, spawnDocker, waitForRpc}, cbk) =>
+        (res, cbk) =>
       {
+        const {authenticated, getCertificate, macaroon, spawnDocker} = res;
+        const {waitForRpc} = res;
+
         return cbk(null, {
           cert: getCertificate.file.toString('base64'),
           get_data: ({}, cbk) => {
@@ -286,6 +291,7 @@ module.exports = (args, cbk) => {
           },
           host: spawnDocker.host,
           kill: spawnDocker.kill,
+          lnd: authenticated,
           macaroon: macaroon.toString('hex'),
           public_key: waitForRpc.public_key,
           socket: localSocket(spawnDocker.ports[rpcPort]),

@@ -71,7 +71,7 @@ const noDaemon = () => ({files: {}, kill: () => {}, ports: {}});
   {
     [create_delay_ms]: <Wait Before Creating a Container Milliseconds Number>
     [daemons]: {
-      <Image Name String>: ({cmd, files}) => <Started Daemon Promise>
+      <Image Name String>: ({cmd, daemon_at, files}) => <Started Daemon>
     }
     [fail]: {
       [archives]: [<Fail Getting Archives of Path String>]
@@ -151,6 +151,13 @@ module.exports = async args => {
 
   const find = id => containers.find(n => n.id === id);
 
+  // Find the daemon of the running container at a host
+  const daemonAt = host => {
+    const container = containers.find(n => n.ip === host && !!n.daemon);
+
+    return !container ? undefined : container.daemon;
+  };
+
   // Start a container's daemon and decide which host ports it publishes
   const start = async container => {
     const bindings = container.HostConfig.PortBindings;
@@ -159,6 +166,7 @@ module.exports = async args => {
     const daemon = await startDaemon({
       cmd: container.Cmd,
       files: container.files || {},
+      daemon_at: daemonAt,
     });
 
     const published = keys(bindings).map(port => {
